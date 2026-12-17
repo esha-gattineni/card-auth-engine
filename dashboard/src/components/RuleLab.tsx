@@ -99,7 +99,7 @@ export function ShadowStatus({ card, refresh }: { card: Card; refresh: () => voi
         <p className="mt-1">
           {report.swipes === 0
             ? 'No swipes since it started. Swipe the card to compare.'
-            : `${report.swipes} swipes: agreed on ${report.agreed}` +
+            : `${report.swipes} ${report.swipes === 1 ? 'swipe' : 'swipes'}: agreed on ${report.agreed}` +
               (report.would_decline ? `, would have declined ${report.would_decline} (${money(report.would_decline_minor)})` : '') +
               (report.would_approve ? `, would have approved ${report.would_approve} more` : '') +
               '.'}

@@ -6,11 +6,23 @@ On top of that sit the tools a card issuer's risk team actually asks for: **velo
 
 It also survives its own outages: when the engine goes down, the card network decides with backup rules, and when it comes back the engine catches up, honours every approval, and reports what it would have done differently.
 
+**Live demo:** [card-auth-engine.vercel.app](https://card-auth-engine.vercel.app). Open it on a laptop and scan the QR code with your phone to pay from it.
+
 ![Live dashboard: receipts print as swipes are decided, coins move between accounts on a money map, and a QR code lets a phone act as the card terminal](docs/dashboard.png)
 
 ![Outage mode: the engine is down, the card network is deciding with backup rules, and receipts are stamped "by the card network"](docs/outage.png)
 
-**Live demo:** [card-auth-engine.vercel.app](https://card-auth-engine.vercel.app). Open it on a laptop and scan the QR code with your phone to pay from it.
+### Catching a card-testing attack
+
+A leaked batch of cards makes tiny swipes at a donation site. A few get through, then the engine spots the pattern, freezes the tested card, blocks the merchant, and raises alerts.
+
+![A card-testing attack: tiny swipes from leaked cards are declined as "Looks like card testing", the card is frozen, and alerts appear in the Card-testing defence panel](docs/card-testing-attack.gif)
+
+### Testing a rule change before it goes live
+
+Tighten a card's rules, backtest the draft against the last 30 days to see which past swipes it would have declined, then run it in shadow mode on live swipes. Each receipt shows what the shadow rules would have done.
+
+![Editing a card's rules, backtesting them against 30 days of swipes, then running them in shadow mode on new swipes](docs/backtest-and-shadow.gif)
 
 ## What it does
 
