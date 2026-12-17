@@ -13,6 +13,7 @@ export type DeclineReason =
   | 'over_monthly_limit'
   | 'insufficient_funds'
   | 'stand_in_declined'
+  | 'outside_agent_mandate'
 
 export type AuthStatus = 'approved' | 'declined' | 'partially_captured' | 'captured' | 'reversed' | 'expired'
 export type CardStatus = 'active' | 'frozen' | 'closed'
@@ -217,6 +218,71 @@ export interface TapResult {
   decision_ms?: number
 }
 
+/** Which model the copilot's router picked, why, and what the call cost. */
+export interface CopilotMeta {
+  model_used: 'gpt-4' | 'claude'
+  fallback_used?: boolean
+  routing: { model_selected: string; complexity_score: number; reason: string }
+  usage: { cost_usd?: number; latency_ms: number }
+}
+
+export interface RuleDraft extends CopilotMeta {
+  controls: CardControls
+  summary: string
+  unsupported: string[]
+  assumptions: string[]
+}
+
+export interface Explanation extends CopilotMeta {
+  headline: string
+  explanation: string
+  next_steps: string[]
+}
+
+export interface AgentMandate {
+  card_id: string
+  agent_name: string
+  purpose: string
+  budget_minor?: number
+  allowed_merchants?: string[]
+  expires_at?: string
+  single_use: boolean
+  require_intent_check: boolean
+  mandate_hash: string
+  created_at: string
+}
+
+export interface AgentCard {
+  card: Card
+  mandate: AgentMandate
+}
+
+export interface NewAgentCard {
+  company_id: string
+  agent_name: string
+  purpose: string
+  budget_minor?: number
+  max_amount_minor?: number
+  allowed_merchants?: string[]
+  allowed_mccs?: string[]
+  expires_in_hours?: number
+  single_use?: boolean
+  require_intent_check?: boolean
+}
+
+export type IntentVerdict = 'consistent' | 'inconsistent' | 'unclear' | 'unavailable' | 'not_required'
+
+export interface AgentPurchaseResult {
+  approved: boolean
+  decline_reason?: DeclineReason
+  authorization_id: string
+  available_after_minor?: number
+  intent_verdict: IntentVerdict
+  intent_reason?: string
+  model_used?: string
+  mandate_hash: string
+}
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message)
@@ -265,6 +331,18 @@ export const api = {
   terminalAddress: () => request<{ addresses: string[] }>('/terminal/address'),
   tap: (cardId: string, cents: number, merchant: { name: string; mcc: string }) =>
     send<TapResult>('POST', '/terminal/payments', { card_id: cardId, amount_minor: cents, merchant }),
+  copilot: () => request<{ enabled: boolean }>('/copilot'),
+  draftControls: (cardId: string, text: string) => send<RuleDraft>('POST', `/cards/${cardId}/controls/draft`, { text }),
+  explain: (authorizationId: string, audience: 'cardholder' | 'admin' = 'admin') =>
+    send<Explanation>('POST', `/authorizations/${authorizationId}/explanation`, { audience }),
+  agentCards: (companyId: string) => request<AgentCard[]>(`/companies/${companyId}/agent-cards`),
+  createAgentCard: (body: NewAgentCard) => send<AgentCard>('POST', '/agent-cards', body),
+  agentPurchase: (cardId: string, merchant: { name: string; mcc: string }, cents: number, description: string) =>
+    send<AgentPurchaseResult>('POST', `/agent-cards/${cardId}/purchases`, {
+      merchant: { ...merchant, country: 'US' },
+      amount_minor: cents,
+      description,
+    }),
 }
 
 export type LiveMessage =

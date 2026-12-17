@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, type Card, type CompanySummary, type DoubleSwipeResult, type SimulatedSwipe } from '../lib/api'
 import { DECLINE_LABELS, mccLabel, money } from '../lib/format'
 import { RulesEditor } from './RulesEditor'
+import { AgentPanel } from './AgentPanel'
 
 interface Props {
   companies: CompanySummary[]
@@ -26,6 +27,7 @@ export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCa
       {card && <CardFace card={card} />}
       {card && <CardRules card={card} refresh={refresh} />}
       {card && <SwipeActions card={card} refresh={refresh} />}
+      {companyId && <AgentPanel companyId={companyId} refresh={refresh} />}
     </section>
   )
 }

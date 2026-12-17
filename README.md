@@ -19,6 +19,8 @@ It also survives its own outages: when the engine goes down, the card network de
 - **No overspending under load:** simultaneous swipes can't spend the same money or squeeze past a monthly limit.
 - **Survives outages (stand-in processing):** take the engine down and the card network keeps deciding with backup rules. Bring it back and the engine records every decision, says which ones it would have declined and why, and fronts the money when a company was short. [How it works](docs/stand-in.md).
 - **Your phone is the card terminal:** scan the QR code on the dashboard, pick a card and a shop, tap Pay, and the receipt prints on the big screen.
+- **AI copilot (optional):** write card rules in plain English and review the draft before saving, get any decline explained in plain words, and see which model answered and what it cost. Runs on the [LLM orchestration router](https://github.com/esha-gattineni/LLM-orchestration-router), which sends simple tasks to a cheaper model. [How it works](docs/ai-copilot.md).
+- **Cards for AI agents:** issue a virtual card under a mandate a person wrote (purpose, budget, merchants, expiry, single use). The AI checks each purchase against the purpose, the engine's own rules still decide, and every charge is stamped with a hash of the mandate it was checked against. An **MCP server** lets an agent like Claude request a card and pay with it.
 - **Live dashboard:** every swipe prints as a receipt; click one to see every rule that was checked. A money map shows coins moving between accounts as the ledger changes. Edit a card's rules and swipe again straight away. One button fires 1,000 swipes at once and then proves the books still balance.
 
 ## The hard problems, and how they're solved
@@ -32,6 +34,7 @@ It also survives its own outages: when the engine goes down, the card network de
 | The network sends the same message twice | Unique network ids; a repeat returns the original answer. Tested with both arriving at the same instant |
 | A client retrying a top-up | `Idempotency-Key` header: same key, same response, money moved once |
 | Explaining a decline | Every rule that ran is stored with the decision and shown on the receipt |
+| Letting an AI agent spend money safely | The AI only judges intent, outside any lock, and fails closed; budget, merchant, limits and funds are still checked by plain rules; the mandate's hash is stored on every charge |
 | The engine goes down | The network stands in; on recovery every decision is recorded once, compared with the engine's own rules, and any shortfall is fronted from an exposure account so the books stay exact |
 
 Why each choice was made: [docs/decisions.md](docs/decisions.md) · Step-by-step money flows: [docs/authorize-flow.md](docs/authorize-flow.md) · API: [docs/api.md](docs/api.md)
@@ -81,6 +84,9 @@ curl -s -X POST localhost:8080/network/authorizations -H 'Content-Type: applicat
 6. Press **O** again. The catch-up report shows what the engine would have declined and how much the bank fronted.
 7. Press **T**: 1,000 swipes at once, and the books still balance to the cent.
 
+8. With the copilot running: open **Edit rules**, type "up to $300 a month on software, weekdays only", and click **Draft rules with AI**. The draft fills the form, and "weekdays only" is flagged as something the engine can't enforce.
+9. Under **AI agent cards**, issue the Design bot a card and click **Pay**: approved. Click **Try an off-mandate buy** (a Figma gift card, right merchant, right price) and pay: declined, with the AI's reason on the receipt.
+
 Press **?** on the dashboard for all keyboard shortcuts.
 
 ## Tests
@@ -90,7 +96,7 @@ make test       # every Java test, against a throwaway Postgres in Docker
 make loadtest   # k6: realistic swipes at a running API, target p99 < 50 ms
 ```
 
-What's covered: every decline reason, duplicate and simultaneous swipes, monthly limits under concurrency, captures with tips, partial captures, reversals, refunds, hold expiry, idempotent top-ups, the database's own money rules, a 300-swipe stress test that checks the books afterwards, and the full outage cycle: stand-in decisions, catch-up, fronted money through cancels, charges and expiry, and the phone terminal.
+What's covered: every decline reason, every agent-mandate rule (pure unit tests, plus API tests against a fake copilot, including the copilot failing), duplicate and simultaneous swipes, monthly limits under concurrency, captures with tips, partial captures, reversals, refunds, hold expiry, idempotent top-ups, the database's own money rules, a 300-swipe stress test that checks the books afterwards, and the full outage cycle: stand-in decisions, catch-up, fronted money through cancels, charges and expiry, and the phone terminal.
 
 ## Demo data
 
@@ -107,6 +113,8 @@ Loaded automatically into an empty database:
 
 ```
 src/main/java/com/cardauth/engine/
+  copilot/         client for the AI copilot (LLM orchestration router): rule drafts, explanations
+  agent/           agent cards, mandates and the agent purchase API
   authorization/   approve/decline (AuthorizationService, AuthorizationRules),
                    captures, reversals, refunds (ClearingService), hold expiry job,
                    recording stand-in decisions (recordAdvice)
@@ -121,6 +129,7 @@ src/main/java/com/cardauth/engine/
   money/           Money type (cents, no floats)
 src/main/resources/db/migration/   schema, ledger rules and triggers (Flyway)
 dashboard/                         React dashboard, and the phone pay page at /pay
+mcp-server/                        MCP server so AI agents can request and use agent cards
 docs/                              decisions, money flows, API, deploy guide
 ```
 

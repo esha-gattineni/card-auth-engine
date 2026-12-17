@@ -25,6 +25,7 @@ export const DECLINE_LABELS: Record<DeclineReason, string> = {
   over_monthly_limit: 'Over the monthly limit',
   insufficient_funds: 'Not enough money in the account',
   stand_in_declined: 'Declined by the network (engine offline)',
+  outside_agent_mandate: "Outside the agent's mandate",
 }
 
 /** Merchant category codes the simulator uses. */
@@ -51,7 +52,22 @@ export const RULE_LABELS: Record<string, string> = {
   monthly_limit: 'Monthly limit',
   sufficient_funds: 'Money available',
   stand_in: 'Card network stand-in',
+  agent_mandate_active: 'Agent mandate still valid',
+  agent_single_use: 'Single-use agent card',
+  agent_merchant_allowed: "Agent's allowed merchants",
+  agent_intent: 'AI check: fits the mandate',
+  agent_budget: "Agent's total budget",
 }
+
+/** "claude · $0.0002 · 420 ms": which model the copilot used and what it cost. */
+export function copilotCost(meta: { model_used: string; usage: { cost_usd?: number; latency_ms: number } }) {
+  const cost = meta.usage.cost_usd
+  const costText = cost === undefined || cost === null ? 'cost unknown' : `$${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(2)}`
+  return `${meta.model_used} · ${costText} · ${Math.round(meta.usage.latency_ms)} ms`
+}
+
+/** Agent purchases have network ids starting with agent_. */
+export const isAgent = (networkId?: string) => Boolean(networkId?.startsWith('agent_'))
 
 /** Payments made from the phone terminal page have network ids starting with tap_. */
 export const isPhone = (networkId?: string) => Boolean(networkId?.startsWith('tap_'))

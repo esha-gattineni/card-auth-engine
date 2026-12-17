@@ -1,7 +1,8 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
-import { api, type RuleCheck } from '../lib/api'
-import { clock, DECLINE_LABELS, isPhone, mccLabel, money, ms, RULE_LABELS } from '../lib/format'
+import { api, type Explanation, type RuleCheck } from '../lib/api'
+import { clock, copilotCost, DECLINE_LABELS, isAgent, isPhone, mccLabel, money, ms, RULE_LABELS } from '../lib/format'
+import { useCopilot } from '../lib/useCopilot'
 import type { Receipt } from '../lib/useLiveFeed'
 
 /**
@@ -115,6 +116,11 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
         aria-expanded={open}
         className="block w-full px-6 pt-4 pb-3 text-left hover:bg-desk/30"
       >
+        {isAgent(r.networkId) && (
+          <p className="mb-1.5 inline-flex items-center gap-1.5 rounded-sm bg-ink px-1.5 py-0.5 font-sans text-[11px] font-semibold text-paper">
+            Bought by an AI agent
+          </p>
+        )}
         {isPhone(r.networkId) && (
           <p className="mb-1.5 inline-flex items-center gap-1.5 rounded-sm bg-cobalt px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">
             <PhoneGlyph /> Tapped on a phone
@@ -176,7 +182,10 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
                 The engine hasn't seen this swipe yet. Its rules run when it comes back online.
               </p>
             ) : (
-              <RuleList rules={rules} error={rulesError} />
+              <>
+                <RuleList rules={rules} error={rulesError} />
+                <ExplainBox authorizationId={r.id} />
+              </>
             )}
           </motion.div>
         )}
@@ -211,6 +220,57 @@ function StandInLines({ r }: { r: Receipt }) {
       {r.uncovered > 0 && (
         <p className="text-decline">The company was {money(r.uncovered, r.currency)} short. The bank fronted it.</p>
       )}
+    </div>
+  )
+}
+
+/** Asks the AI copilot to explain this decision in plain words. Only shown when it's configured. */
+function ExplainBox({ authorizationId }: { authorizationId: string }) {
+  const enabled = useCopilot()
+  const [state, setState] = useState<
+    { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; e: Explanation } | { kind: 'error'; message: string }
+  >({ kind: 'idle' })
+  if (!enabled) return null
+
+  async function explain() {
+    setState({ kind: 'loading' })
+    try {
+      setState({ kind: 'done', e: await api.explain(authorizationId) })
+    } catch (err) {
+      setState({ kind: 'error', message: err instanceof Error ? err.message : 'The copilot could not answer' })
+    }
+  }
+
+  if (state.kind === 'idle' || state.kind === 'loading') {
+    return (
+      <div className="mx-6 mb-4">
+        <button
+          type="button"
+          onClick={explain}
+          disabled={state.kind === 'loading'}
+          className="rounded-md border border-rule bg-white px-2.5 py-1 font-sans text-xs font-semibold hover:bg-desk disabled:opacity-60"
+        >
+          {state.kind === 'loading' ? 'Asking the AI copilot…' : 'Explain in plain words'}
+        </button>
+      </div>
+    )
+  }
+  if (state.kind === 'error') return <p className="mx-6 mb-4 font-sans text-xs text-decline">{state.message}</p>
+  const { e } = state
+  return (
+    <div className="mx-6 mb-4 rounded-md bg-desk/50 p-3 font-sans text-[13px]">
+      <p className="font-semibold">{e.headline}</p>
+      <p className="mt-1">{e.explanation}</p>
+      {e.next_steps.length > 0 && (
+        <ul className="mt-1.5 list-disc pl-5">
+          {e.next_steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[11px] text-ink-soft" title={e.routing.reason}>
+        AI copilot: {copilotCost(e)}
+      </p>
     </div>
   )
 }

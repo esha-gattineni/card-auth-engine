@@ -1,12 +1,22 @@
 import { useState } from 'react'
-import { api, type Card } from '../lib/api'
-import { MCC_LABELS } from '../lib/format'
+import { api, type Card, type CardControls, type RuleDraft } from '../lib/api'
+import { copilotCost, MCC_LABELS, mccLabel } from '../lib/format'
+import { useCopilot } from '../lib/useCopilot'
 
 type ChipState = 'any' | 'only' | 'never'
 
 const NEXT: Record<ChipState, ChipState> = { any: 'only', only: 'never', never: 'any' }
 
-const toDollars = (cents?: number) => (cents === undefined ? '' : String(cents / 100))
+const toDollars = (cents?: number | null) => (cents === undefined || cents === null ? '' : String(cents / 100))
+
+/** Every category the editor shows: the common ones, plus any this card or a draft uses. */
+const chipKeys = (...controls: CardControls[]) =>
+  [...new Set([...Object.keys(MCC_LABELS), ...controls.flatMap((c) => [...(c.allowed_mccs ?? []), ...(c.blocked_mccs ?? [])])])]
+
+const chipsFor = (c: CardControls, keys: string[]): Record<string, ChipState> =>
+  Object.fromEntries(
+    keys.map((mcc) => [mcc, c.allowed_mccs?.includes(mcc) ? 'only' : c.blocked_mccs?.includes(mcc) ? 'never' : 'any']),
+  )
 
 function toCents(value: string): number | null | 'invalid' {
   const trimmed = value.trim()
@@ -24,16 +34,31 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
   const c = card.controls
   const [perTxn, setPerTxn] = useState(toDollars(c.per_txn_limit_minor))
   const [monthly, setMonthly] = useState(toDollars(c.monthly_limit_minor))
-  const [chips, setChips] = useState<Record<string, ChipState>>(() =>
-    Object.fromEntries(
-      Object.keys(MCC_LABELS).map((mcc) => [
-        mcc,
-        c.allowed_mccs?.includes(mcc) ? 'only' : c.blocked_mccs?.includes(mcc) ? 'never' : 'any',
-      ]),
-    ),
-  )
+  const [chips, setChips] = useState<Record<string, ChipState>>(() => chipsFor(c, chipKeys(c)))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const copilot = useCopilot()
+  const [policy, setPolicy] = useState('')
+  const [drafting, setDrafting] = useState(false)
+  const [draft, setDraft] = useState<RuleDraft | null>(null)
+
+  /** Ask the AI copilot to turn the sentence into rules, and load them into the form for review. */
+  async function draftFromWords() {
+    if (policy.trim().length < 3) return
+    setDrafting(true)
+    setError(null)
+    try {
+      const d = await api.draftControls(card.id, policy)
+      setDraft(d)
+      setPerTxn(toDollars(d.controls.per_txn_limit_minor))
+      setMonthly(toDollars(d.controls.monthly_limit_minor))
+      setChips(chipsFor(d.controls, chipKeys(c, d.controls)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The AI copilot could not draft rules')
+    } finally {
+      setDrafting(false)
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault()
@@ -64,6 +89,43 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
 
   return (
     <form onSubmit={save} className="space-y-4 rounded-lg bg-paper p-4 text-sm">
+      {copilot && (
+        <div>
+          <label className="block">
+            <span className="text-ink-soft">Describe the rules in words</span>
+            <textarea
+              value={policy}
+              onChange={(e) => setPolicy(e.target.value)}
+              rows={2}
+              maxLength={2000}
+              placeholder="Up to $300 a month on software, no single purchase over $100"
+              className="mt-1 w-full rounded-md border border-rule bg-white px-2.5 py-1.5"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={draftFromWords}
+            disabled={drafting || policy.trim().length < 3}
+            className="mt-1.5 rounded-md border border-rule bg-white px-2.5 py-1 text-xs font-semibold hover:bg-desk disabled:opacity-60"
+          >
+            {drafting ? 'Drafting…' : 'Draft rules with AI'}
+          </button>
+          {draft && (
+            <div className="mt-2 rounded-md bg-desk/50 p-2.5 text-[13px]">
+              <p>
+                <span className="font-semibold">Draft loaded below. Check it, then save.</span> {draft.summary}
+              </p>
+              {draft.unsupported.length > 0 && (
+                <p className="mt-1 text-held">Not enforced by this engine: {draft.unsupported.join('; ')}</p>
+              )}
+              {draft.assumptions.length > 0 && <p className="mt-1 text-ink-soft">Assumed: {draft.assumptions.join('; ')}</p>}
+              <p className="mt-1 text-[11px] text-ink-soft" title={draft.routing.reason}>
+                AI copilot: {copilotCost(draft)}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           <span className="text-ink-soft">Per purchase ($)</span>
@@ -89,7 +151,8 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
       <fieldset>
         <legend className="text-ink-soft">Categories: tap to cycle any, only, never</legend>
         <div className="mt-2 flex flex-wrap gap-1.5">
-          {Object.entries(MCC_LABELS).map(([mcc, label]) => {
+          {Object.keys(chips).map((mcc) => {
+            const label = mccLabel(mcc)
             const state = chips[mcc]
             return (
               <button

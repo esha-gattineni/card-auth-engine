@@ -11,7 +11,8 @@ public record AppProperties(
         List<String> supportedCurrencies,
         Demo demo,
         Simulator simulator,
-        Cors cors) {
+        Cors cors,
+        Copilot copilot) {
 
     /** Load the demo companies and cards when the database is empty. */
     public record Demo(boolean seedOnStartup) {
@@ -23,6 +24,17 @@ public record AppProperties(
 
     /** Websites allowed to call the API from a browser (the dashboard). */
     public record Cors(List<String> allowedOrigins) {
+    }
+
+    /**
+     * The AI copilot: the LLM orchestration router that turns plain-English rules into controls,
+     * explains decisions and checks AI agents' purchases. Off when {@code baseUrl} is blank.
+     */
+    public record Copilot(String baseUrl, String apiKey, long timeoutMs, long intentTimeoutMs) {
+
+        public boolean enabled() {
+            return baseUrl != null && !baseUrl.isBlank();
+        }
     }
 
     public boolean supportsCurrency(String currency) {

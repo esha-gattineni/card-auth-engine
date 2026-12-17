@@ -1,7 +1,11 @@
 package com.cardauth.engine.authorization;
 
+import com.cardauth.engine.agent.AgentMandateRepository;
+import com.cardauth.engine.agent.AgentMandateRepository.StoredMandate;
 import com.cardauth.engine.authorization.AuthorizationRepository.LockedCard;
 import com.cardauth.engine.authorization.AuthorizationRepository.NewAuthorization;
+import com.cardauth.engine.authorization.AuthorizationRules.AgentContext;
+import com.cardauth.engine.authorization.AuthorizationRules.AgentIntent;
 import com.cardauth.engine.authorization.AuthorizationRules.CardState;
 import com.cardauth.engine.authorization.AuthorizationRules.Decision;
 import com.cardauth.engine.authorization.AuthorizationRules.Swipe;
@@ -17,6 +21,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,10 +47,12 @@ public class AuthorizationService {
     private final LiveEvents events;
     private final ObjectMapper json;
     private final EngineAvailability availability;
+    private final AgentMandateRepository mandates;
 
     public AuthorizationService(AuthorizationRepository authorizations, LedgerService ledger,
                                 TransactionTemplate tx, AppProperties properties,
-                                LiveEvents events, ObjectMapper json, EngineAvailability availability) {
+                                LiveEvents events, ObjectMapper json, EngineAvailability availability,
+                                AgentMandateRepository mandates) {
         this.authorizations = authorizations;
         this.ledger = ledger;
         this.tx = tx;
@@ -53,12 +60,21 @@ public class AuthorizationService {
         this.events = events;
         this.json = json;
         this.availability = availability;
+        this.mandates = mandates;
     }
 
     private record Outcome(AuthorizationResponse response, boolean duplicate, LockedCard card) {
     }
 
     public AuthorizationResponse authorize(AuthorizationRequest request) {
+        return authorize(request, null);
+    }
+
+    /**
+     * @param intent the copilot's verdict on an AI agent's purchase, when the swipe came through
+     *               the agent purchase API; null for ordinary network swipes
+     */
+    public AuthorizationResponse authorize(AuthorizationRequest request, AgentIntent intent) {
         availability.requireOnline(); // during the outage demo: 503, so the network stands in
         long startNanos = System.nanoTime();
 
@@ -71,7 +87,7 @@ public class AuthorizationService {
 
         Outcome outcome;
         try {
-            outcome = tx.execute(status -> decide(request, startNanos));
+            outcome = tx.execute(status -> decide(request, intent, startNanos));
         } catch (DuplicateKeyException race) {
             // The same network_auth_id was decided by another request at the same moment.
             // Our transaction rolled back (including any hold); return the winner's answer.
@@ -89,7 +105,7 @@ public class AuthorizationService {
         return outcome.response();
     }
 
-    private Outcome decide(AuthorizationRequest request, long startNanos) {
+    private Outcome decide(AuthorizationRequest request, AgentIntent intent, long startNanos) {
         // Lock 1: the card. Serializes swipes on this card (monthly limit can't be raced).
         LockedCard card = authorizations.lockCard(request.cardId())
                 .orElseThrow(() -> new NotFoundException("card", request.cardId()));
@@ -101,7 +117,8 @@ public class AuthorizationService {
         }
 
         // Lock 2 (the company's money) is only taken if every earlier rule passed
-        Decision decision = evaluate(card, request);
+        Optional<StoredMandate> mandate = mandates.find(card.id());
+        Decision decision = evaluate(card, request, mandate, intent);
 
         UUID authorizationId = UUID.randomUUID();
         long held = 0;
@@ -120,17 +137,24 @@ public class AuthorizationService {
                 authorizationId, request, decision.approved(), decision.declineReason(), held,
                 toJson(decision.checks()), decisionMs, availableAfter, properties.holdExpiryDays(),
                 NewAuthorization.ISSUER, null, null, 0));
+        mandate.ifPresent(m -> mandates.stampAuthorization(authorizationId, m.mandateHash()));
 
         return new Outcome(response, false, card);
     }
 
-    private Decision evaluate(LockedCard card, AuthorizationRequest request) {
+    private Decision evaluate(LockedCard card, AuthorizationRequest request,
+                              Optional<StoredMandate> mandate, AgentIntent intent) {
+        AgentContext agent = mandate
+                .map(m -> new AgentContext(m.rules(), intent, Instant.now(),
+                        () -> mandates.approvedCount(card.id()), () -> mandates.spentAllTime(card.id())))
+                .orElse(null);
         return AuthorizationRules.evaluate(
                 new CardState(card.status(), card.controls()),
-                new Swipe(request.amountMinor(), request.currency(), request.merchant().mcc()),
+                new Swipe(request.amountMinor(), request.currency(), request.merchant().mcc(), request.merchant().name()),
                 currency -> properties.supportsCurrency(currency) && currency.equals(card.companyCurrency()),
                 () -> authorizations.spentThisMonth(card.id()),
-                () -> ledger.lockAvailableBalance(card.companyId()));
+                () -> ledger.lockAvailableBalance(card.companyId()),
+                agent);
     }
 
     // ---- stand-in advice: catching up after an outage ---------------------
@@ -175,7 +199,8 @@ public class AuthorizationService {
         }
 
         // What would our own engine have said? (Takes the same locks, in the same order.)
-        Decision engine = evaluate(card, request);
+        Optional<StoredMandate> mandate = mandates.find(card.id());
+        Decision engine = evaluate(card, request, mandate, null);
         List<AuthorizationRules.RuleCheck> checks = new ArrayList<>(engine.checks());
         checks.add(new AuthorizationRules.RuleCheck("stand_in", advice.approved(),
                 advice.approved()
@@ -203,6 +228,7 @@ public class AuthorizationService {
                 advice.approved() ? null : DeclineReason.STAND_IN_DECLINED,
                 held, toJson(checks), millisSince(startNanos), availableAfter, properties.holdExpiryDays(),
                 NewAuthorization.NETWORK_STAND_IN, engine.approved(), engine.declineReason(), uncovered));
+        mandate.ifPresent(m -> mandates.stampAuthorization(authorizationId, m.mandateHash()));
 
         AdviceResult result = new AdviceResult(authorizationId, request.networkAuthId(), advice.approved(),
                 engine.approved(), engine.declineReason(), covered, uncovered);

@@ -177,3 +177,22 @@ For the money-flow map: `{ "funding_source_minor", "companies_available_minor", 
 
 ### `GET /actuator/health`
 → `200` `{ "status": "UP" }` (includes a database check)
+
+## AI copilot and agent cards
+
+All of these need the copilot to be configured (see [ai-copilot.md](ai-copilot.md)). Without it, the copilot endpoints return `503 copilot_disabled` and agent purchases that need an AI check are declined.
+
+Every copilot answer also carries `model_used`, `fallback_used`, `routing` (`model_selected`, `complexity_score`, `reason`) and `usage` (`cost_usd`, `latency_ms`). Errors: `503 copilot_unavailable` (no model, or unreachable), `504 copilot_timeout`, `502 copilot_failed` (the model's answer was invalid, for example a draft the engine's `CardControls` rejects).
+
+| Endpoint | What it does |
+|---|---|
+| `GET /copilot` | `{ "enabled": true }` when `COPILOT_URL` is set |
+| `POST /cards/{id}/controls/draft` `{ "text" }` | A controls draft from plain English. **Not saved.** Returns `controls`, `summary`, `unsupported` (what the engine can't enforce), `assumptions` |
+| `POST /authorizations/{id}/explanation` `{ "audience": "cardholder" \| "admin" }` | `headline`, `explanation`, `next_steps`, from the rules the engine checked |
+| `POST /agent-cards` | Issue an agent card. Body: `company_id`, `agent_name`, `purpose`, and optional `budget_minor`, `max_amount_minor`, `allowed_merchants`, `allowed_mccs`, `expires_in_hours` (max 2160), `single_use`, `require_intent_check` (default true). Returns `{ "card": {...}, "mandate": { ..., "mandate_hash" } }` |
+| `GET /agent-cards/{id}` | The card and its mandate |
+| `GET /companies/{id}/agent-cards` | A company's agent cards |
+| `POST /agent-cards/{id}/purchases` `{ "merchant": { "name", "mcc", "country" }, "amount_minor", "description" }` | The agent pays. Returns `approved`, `decline_reason`, `authorization_id`, `intent_verdict` (`consistent`, `inconsistent`, `unclear`, `unavailable`, `not_required`), `intent_reason`, `model_used`, `mandate_hash` |
+| `GET /agent-cards/{id}/intents` | Every purchase the agent tried, newest first, with the verdict and the authorization it led to |
+
+A new decline reason, `outside_agent_mandate`, covers every agent rule: expired mandate, single use already spent, merchant not allowed, no or negative AI verdict, and total budget. The receipt's `rules_evaluated` says which one (`agent_mandate_active`, `agent_single_use`, `agent_merchant_allowed`, `agent_intent`, `agent_budget`).
