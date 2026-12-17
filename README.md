@@ -161,7 +161,3 @@ docs/                              decisions, money flows, API, deploy guide
 ## Deploy
 
 API on Railway (or any Docker host), dashboard on Vercel. Step by step: [docs/DEPLOY.md](docs/DEPLOY.md).
-
-## License
-
-MIT
