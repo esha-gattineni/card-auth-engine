@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { api, type Card, type CompanySummary, type DoubleSwipeResult, type SimulatedSwipe } from '../lib/api'
-import { DECLINE_LABELS, mccLabel, money } from '../lib/format'
+import { DECLINE_LABELS, mccLabel, money, velocityText } from '../lib/format'
 import { RulesEditor } from './RulesEditor'
+import { ShadowStatus } from './RuleLab'
 import { AgentPanel } from './AgentPanel'
 
 interface Props {
@@ -12,10 +13,12 @@ interface Props {
   cardId: string | null
   onCard: (id: string) => void
   refresh: () => void
+  /** Bumped when an agent approval changes, so the agent panel re-reads. */
+  approvalVersion?: number
 }
 
 /** Left column: pick a company and card, see the money, and swipe. */
-export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCard, refresh }: Props) {
+export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCard, refresh, approvalVersion }: Props) {
   const company = companies.find((c) => c.id === companyId)
   const card = cards.find((c) => c.id === cardId)
 
@@ -27,7 +30,7 @@ export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCa
       {card && <CardFace card={card} />}
       {card && <CardRules card={card} refresh={refresh} />}
       {card && <SwipeActions card={card} refresh={refresh} />}
-      {companyId && <AgentPanel companyId={companyId} refresh={refresh} />}
+      {companyId && <AgentPanel companyId={companyId} refresh={refresh} approvalVersion={approvalVersion} />}
     </section>
   )
 }
@@ -163,6 +166,7 @@ function CardRules({ card, refresh }: { card: Card; refresh: () => void }) {
   if (c.per_txn_limit_minor) rules.push(`Up to ${money(c.per_txn_limit_minor)} per purchase`)
   if (c.allowed_mccs) rules.push(`Only ${c.allowed_mccs.map(mccLabel).join(', ').toLowerCase()}`)
   if (c.blocked_mccs) rules.push(`Never ${c.blocked_mccs.map(mccLabel).join(' or ').toLowerCase()}`)
+  for (const v of c.velocity ?? []) rules.push(`At most ${velocityText(v)}`)
 
   return (
     <div className="space-y-3 text-sm">
@@ -181,6 +185,7 @@ function CardRules({ card, refresh }: { card: Card; refresh: () => void }) {
       ) : (
         <p>No monthly limit. Spent {money(card.spent_this_month_minor)} this month.</p>
       )}
+      <ShadowStatus card={card} refresh={refresh} />
       {editing ? (
         <RulesEditor
           key={card.id}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type AgentCard, type AgentPurchaseResult } from '../lib/api'
+import { api, type AgentApproval, type AgentCard, type AgentPurchaseResult } from '../lib/api'
 import { DECLINE_LABELS, MCC_LABELS, money } from '../lib/format'
 import { useCopilot } from '../lib/useCopilot'
 
@@ -22,15 +22,17 @@ const VERDICT_TEXT: Record<AgentPurchaseResult['intent_verdict'], string> = {
  * Cards for AI agents. A person writes the mandate; the agent pays through the engine,
  * which asks the AI copilot whether each purchase fits before swiping the card.
  */
-export function AgentPanel({ companyId, refresh }: { companyId: string; refresh: () => void }) {
+export function AgentPanel({ companyId, refresh, approvalVersion = 0 }: { companyId: string; refresh: () => void; approvalVersion?: number }) {
   const [agents, setAgents] = useState<AgentCard[]>([])
+  const [approvals, setApprovals] = useState<AgentApproval[]>([])
   const [creating, setCreating] = useState(false)
   const copilot = useCopilot()
 
   const load = useCallback(() => {
     api.agentCards(companyId).then(setAgents).catch(() => setAgents([]))
+    api.agentApprovals(companyId).then(setApprovals).catch(() => setApprovals([]))
   }, [companyId])
-  useEffect(load, [load])
+  useEffect(load, [load, approvalVersion])
 
   return (
     <div className="border-t border-rule pt-6">
@@ -47,6 +49,7 @@ export function AgentPanel({ companyId, refresh }: { companyId: string; refresh:
       {creating && (
         <NewAgentForm
           companyId={companyId}
+          copilot={copilot}
           onCreated={() => {
             setCreating(false)
             load()
@@ -54,22 +57,86 @@ export function AgentPanel({ companyId, refresh }: { companyId: string; refresh:
           }}
         />
       )}
+      {approvals.length > 0 && (
+        <ul aria-label="Waiting for your approval" className="mt-4 space-y-2">
+          {approvals.map((a) => (
+            <ApprovalItem
+              key={a.id}
+              approval={a}
+              onDone={() => {
+                load()
+                refresh()
+              }}
+            />
+          ))}
+        </ul>
+      )}
       <ul className="mt-4 space-y-4">
         {agents.map((a) => (
-          <AgentItem key={a.card.id} agent={a} onPurchase={refresh} />
+          <AgentItem
+            key={a.card.id}
+            agent={a}
+            pending={approvals.map((ap) => ap.id)}
+            onPurchase={() => {
+              load()
+              refresh()
+            }}
+          />
         ))}
       </ul>
     </div>
   )
 }
 
-function NewAgentForm({ companyId, onCreated }: { companyId: string; onCreated: () => void }) {
+/** An agent asked to spend more than it may without asking. A person approves or declines here. */
+function ApprovalItem({ approval: a, onDone }: { approval: AgentApproval; onDone: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function decide(approve: boolean) {
+    setBusy(true)
+    setError(null)
+    try {
+      if (approve) await api.approveAgentPurchase(a.id)
+      else await api.declineAgentPurchase(a.id)
+      onDone()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That didn’t work')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <li className="rounded-lg border-2 border-held bg-paper p-3 text-sm">
+      <p className="font-semibold">
+        {a.agent_name} wants to pay {money(a.amount_minor)} at {a.merchant_name}
+      </p>
+      <p className="mt-0.5 text-ink-soft">“{a.description}”</p>
+      {a.verdict === 'consistent' && <p className="mt-0.5 text-[12px] text-approve">AI check: fits the mandate</p>}
+      {error && <p className="text-decline">{error}</p>}
+      <div className="mt-2 flex gap-2">
+        <button type="button" disabled={busy} onClick={() => decide(true)} className="rounded-md bg-approve px-3 py-1.5 font-semibold text-white disabled:opacity-60">
+          Approve
+        </button>
+        <button type="button" disabled={busy} onClick={() => decide(false)} className="rounded-md px-3 py-1.5 text-ink-soft hover:bg-desk">
+          Decline
+        </button>
+      </div>
+    </li>
+  )
+}
+
+function NewAgentForm({ companyId, copilot, onCreated }: { companyId: string; copilot: boolean; onCreated: () => void }) {
   const [name, setName] = useState('Design bot')
   const [purpose, setPurpose] = useState('Buy one Figma Professional seat for the design team')
   const [budget, setBudget] = useState('50')
   const [max, setMax] = useState('20')
   const [merchants, setMerchants] = useState('Figma')
+  const [askAbove, setAskAbove] = useState('15')
+  const [perHour, setPerHour] = useState('10')
   const [singleUse, setSingleUse] = useState(false)
+  // Without the copilot an AI-checked card declines everything (it fails closed), so default to off
+  const [aiCheck, setAiCheck] = useState(copilot)
   const [error, setError] = useState<string | null>(null)
 
   async function create(e: React.FormEvent) {
@@ -84,7 +151,10 @@ function NewAgentForm({ companyId, onCreated }: { companyId: string; onCreated: 
         max_amount_minor: dollarsToCents(max),
         allowed_merchants: merchants.split(',').map((m) => m.trim()).filter(Boolean),
         single_use: singleUse,
+        require_intent_check: aiCheck,
         expires_in_hours: 24 * 7,
+        approval_above_minor: dollarsToCents(askAbove),
+        max_purchases_per_hour: /^\d+$/.test(perHour.trim()) && Number(perHour) > 0 ? Number(perHour) : undefined,
       })
       onCreated()
     } catch (err) {
@@ -113,6 +183,16 @@ function NewAgentForm({ companyId, onCreated }: { companyId: string; onCreated: 
           <input value={max} onChange={(e) => setMax(e.target.value)} inputMode="decimal" className={field} />
         </label>
       </div>
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="block">
+          <span className="text-ink-soft">Ask me above ($)</span>
+          <input value={askAbove} onChange={(e) => setAskAbove(e.target.value)} inputMode="decimal" placeholder="Never" className={field} />
+        </label>
+        <label className="block">
+          <span className="text-ink-soft">Purchases per hour</span>
+          <input value={perHour} onChange={(e) => setPerHour(e.target.value)} inputMode="numeric" className={field} />
+        </label>
+      </div>
       <label className="block">
         <span className="text-ink-soft">Only these merchants (comma-separated, optional)</span>
         <input value={merchants} onChange={(e) => setMerchants(e.target.value)} className={field} />
@@ -120,6 +200,10 @@ function NewAgentForm({ companyId, onCreated }: { companyId: string; onCreated: 
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={singleUse} onChange={(e) => setSingleUse(e.target.checked)} />
         <span>Single use</span>
+      </label>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={aiCheck} onChange={(e) => setAiCheck(e.target.checked)} />
+        <span>AI checks every purchase against the mandate{copilot ? '' : ' (copilot is off: every purchase would be declined)'}</span>
       </label>
       {error && <p role="alert" className="text-decline">{error}</p>}
       <button type="submit" className="rounded-md bg-ink px-3 py-2 font-semibold text-paper">
@@ -129,7 +213,7 @@ function NewAgentForm({ companyId, onCreated }: { companyId: string; onCreated: 
   )
 }
 
-function AgentItem({ agent, onPurchase }: { agent: AgentCard; onPurchase: () => void }) {
+function AgentItem({ agent, pending, onPurchase }: { agent: AgentCard; pending: string[]; onPurchase: () => void }) {
   const { card, mandate } = agent
   const [merchant, setMerchant] = useState(mandate.allowed_merchants?.[0] ?? 'Figma')
   const [mcc, setMcc] = useState('5817')
@@ -164,10 +248,13 @@ function AgentItem({ agent, onPurchase }: { agent: AgentCard; onPurchase: () => 
       <p className="mt-1">{mandate.purpose}</p>
       <p className="mt-1 text-ink-soft">
         {[
-          mandate.budget_minor !== undefined && `Budget ${money(mandate.budget_minor)}`,
+          mandate.budget_minor !== undefined &&
+            `${money(agent.remaining_budget_minor ?? mandate.budget_minor)} of ${money(mandate.budget_minor)} left`,
           card.controls.per_txn_limit_minor !== undefined && `${money(card.controls.per_txn_limit_minor)} per purchase`,
           mandate.allowed_merchants?.length && `only ${mandate.allowed_merchants.join(', ')}`,
           mandate.single_use && 'single use',
+          mandate.approval_above_minor !== undefined && `asks you above ${money(mandate.approval_above_minor)}`,
+          mandate.max_purchases_per_hour !== undefined && `${mandate.max_purchases_per_hour} buys an hour max`,
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -216,8 +303,18 @@ function AgentItem({ agent, onPurchase }: { agent: AgentCard; onPurchase: () => 
         {error && <p role="alert" className="text-decline">{error}</p>}
         {result && (
           <div className="rounded-md bg-desk/50 p-2.5">
-            <p className={`font-semibold ${result.approved ? 'text-approve' : 'text-decline'}`}>
-              {result.approved ? 'Approved' : `Declined: ${DECLINE_LABELS[result.decline_reason!] ?? result.decline_reason}`}
+            <p
+              className={`font-semibold ${
+                result.status === 'pending_approval' ? 'text-held' : result.approved ? 'text-approve' : 'text-decline'
+              }`}
+            >
+              {result.status === 'pending_approval'
+                ? pending.includes(result.approval_id ?? '')
+                  ? 'Waiting for your approval (see above)'
+                  : 'A person has decided: see the receipt tape'
+                : result.approved
+                  ? 'Approved'
+                  : `Declined: ${DECLINE_LABELS[result.decline_reason!] ?? result.decline_reason}`}
             </p>
             <p className="mt-0.5">
               {VERDICT_TEXT[result.intent_verdict]}

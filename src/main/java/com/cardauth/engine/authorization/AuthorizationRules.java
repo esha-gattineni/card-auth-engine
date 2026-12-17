@@ -2,6 +2,7 @@ package com.cardauth.engine.authorization;
 
 import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardStatus;
+import com.cardauth.engine.card.VelocityLimit;
 import com.cardauth.engine.money.Money;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -9,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Decides approve or decline. Pure logic: no database, no clock, so every rule is easy to test.
@@ -16,9 +18,10 @@ import java.util.function.Predicate;
  * <p>Rules run cheapest first and stop at the first failure. Every rule that ran is
  * recorded, which powers the dashboard's "why was this declined?" view.
  *
- * <p>The two expensive inputs are suppliers, so they're only fetched if they're needed:
- * this month's spend (a query) and the available balance (a row lock). A swipe that
- * fails an earlier rule never locks the company's account.
+ * <p>The expensive inputs are suppliers, so they're only fetched if they're needed:
+ * the card-testing signal, this month's spend and the velocity windows (queries), and the
+ * available balance (a row lock). A swipe that fails an earlier rule never locks the
+ * company's account.
  */
 public final class AuthorizationRules {
 
@@ -41,12 +44,22 @@ public final class AuthorizationRules {
      * @param expiresAt         after this the card declines, or null
      * @param singleUse         declines after the first approved purchase
      * @param requireIntent     every swipe needs a "consistent" verdict from the copilot
+     * @param approvalAboveMinor purchases above this need a person's approval, or null
      */
     public record AgentMandate(Long budgetMinor, List<String> allowedMerchants, Instant expiresAt,
-                               boolean singleUse, boolean requireIntent) {
+                               boolean singleUse, boolean requireIntent, Long approvalAboveMinor) {
 
         public AgentMandate {
             allowedMerchants = allowedMerchants == null ? null : List.copyOf(allowedMerchants);
+        }
+
+        public AgentMandate(Long budgetMinor, List<String> allowedMerchants, Instant expiresAt,
+                            boolean singleUse, boolean requireIntent) {
+            this(budgetMinor, allowedMerchants, expiresAt, singleUse, requireIntent, null);
+        }
+
+        public boolean needsApproval(long amountMinor) {
+            return approvalAboveMinor != null && amountMinor > approvalAboveMinor;
         }
     }
 
@@ -64,9 +77,59 @@ public final class AuthorizationRules {
      * @param intent       null when the swipe didn't come through the agent purchase API
      * @param approvedSoFar approved swipes on this card before this one
      * @param spentSoFar    held plus captured on this card, all time
+     * @param approvedBy    who approved this purchase, when the mandate asked for a person's approval
      */
     public record AgentContext(AgentMandate mandate, AgentIntent intent, Instant now,
-                               LongSupplier approvedSoFar, LongSupplier spentSoFar) {
+                               LongSupplier approvedSoFar, LongSupplier spentSoFar, String approvedBy) {
+
+        public AgentContext(AgentMandate mandate, AgentIntent intent, Instant now,
+                            LongSupplier approvedSoFar, LongSupplier spentSoFar) {
+            this(mandate, intent, now, approvedSoFar, spentSoFar, null);
+        }
+    }
+
+    /** Approved swipes on the card in a rolling window, and their total. */
+    public record Usage(long count, long amountMinor) {
+
+        public static final Usage NONE = new Usage(0, 0);
+    }
+
+    /** Looks up approved usage on the card over the last {@code windowMinutes}. */
+    @FunctionalInterface
+    public interface VelocityLookup {
+
+        VelocityLookup NONE = window -> Usage.NONE;
+
+        Usage usage(int windowMinutes);
+    }
+
+    /**
+     * The card-testing detector's view of this swipe. {@code suspected} with scope CARD means
+     * this card is being tested (decline and freeze it); MERCHANT means this merchant is being
+     * used to test many cards (decline small swipes there).
+     */
+    public record CardTestingVerdict(boolean suspected, Scope scope, String detail) {
+
+        public enum Scope { CARD, MERCHANT }
+
+        public static CardTestingVerdict clear(String detail) {
+            return new CardTestingVerdict(false, null, detail);
+        }
+    }
+
+    /**
+     * The inputs that cost something to read. Each is only asked for when a rule needs it.
+     *
+     * @param cardTesting returns null when the detector doesn't apply (for example, a large amount);
+     *                    null itself turns the check off
+     * @param agent       the agent-mandate rules, or null for an ordinary card
+     */
+    public record Lookups(LongSupplier spentThisMonth, LongSupplier availableBalance, VelocityLookup velocity,
+                          Supplier<CardTestingVerdict> cardTesting, AgentContext agent) {
+
+        public Lookups {
+            velocity = velocity == null ? VelocityLookup.NONE : velocity;
+        }
     }
 
     public record CardState(CardStatus status, CardControls controls) {
@@ -98,6 +161,13 @@ public final class AuthorizationRules {
                                     LongSupplier spentThisMonth,
                                     LongSupplier availableBalance,
                                     AgentContext agent) {
+        return evaluate(card, swipe, currencySupported,
+                new Lookups(spentThisMonth, availableBalance, VelocityLookup.NONE, null, agent));
+    }
+
+    public static Decision evaluate(CardState card, Swipe swipe, Predicate<String> currencySupported,
+                                    Lookups lookups) {
+        AgentContext agent = lookups.agent();
         List<RuleCheck> checks = new ArrayList<>();
         CardControls controls = card.controls() == null ? CardControls.NONE : card.controls();
         Money amount = Money.of(swipe.amountMinor(), currencyOrUsd(swipe.currency()));
@@ -117,6 +187,17 @@ public final class AuthorizationRules {
                     swipe.currency() + " is not supported");
         }
         checks.add(pass("currency_supported", swipe.currency() + " is supported"));
+
+        // 2a. Card testing: bursts of tiny swipes on this card, or across many cards at this merchant
+        if (lookups.cardTesting() != null) {
+            CardTestingVerdict testing = lookups.cardTesting().get();
+            if (testing != null) {
+                if (testing.suspected()) {
+                    return decline(checks, "card_testing", DeclineReason.SUSPECTED_CARD_TESTING, testing.detail());
+                }
+                checks.add(pass("card_testing", testing.detail()));
+            }
+        }
 
         // 2b. Agent mandate: expiry, single use, merchant, and the copilot's intent verdict
         if (agent != null) {
@@ -158,13 +239,37 @@ public final class AuthorizationRules {
         if (controls.monthlyLimitMinor() != null) {
             String currency = amount.currency().getCurrencyCode();
             Money limit = Money.of(controls.monthlyLimitMinor(), currency);
-            Money spent = Money.of(spentThisMonth.getAsLong(), currency);
+            Money spent = Money.of(lookups.spentThisMonth().getAsLong(), currency);
             Money after = spent.plus(amount);
             if (after.isGreaterThan(limit)) {
                 return decline(checks, "monthly_limit", DeclineReason.OVER_MONTHLY_LIMIT,
                         "Spent " + spent + " this month; " + amount + " more would pass the " + limit + " limit");
             }
             checks.add(pass("monthly_limit", "Spent " + after + " of " + limit + " this month after this purchase"));
+        }
+
+        // 6a. Velocity: approved swipes in rolling windows (one query per window)
+        if (controls.velocity() != null) {
+            String currency = amount.currency().getCurrencyCode();
+            for (VelocityLimit limit : controls.velocity()) {
+                Usage used = lookups.velocity().usage(limit.windowMinutes());
+                String window = limit.windowLabel();
+                if (limit.maxCount() != null && used.count() + 1 > limit.maxCount()) {
+                    return decline(checks, "velocity_limit", DeclineReason.VELOCITY_LIMIT,
+                            used.count() + " approved swipes in the last " + window + "; the limit is "
+                                    + limit.maxCount());
+                }
+                if (limit.maxAmountMinor() != null) {
+                    Money max = Money.of(limit.maxAmountMinor(), currency);
+                    Money after = Money.of(used.amountMinor(), currency).plus(amount);
+                    if (after.isGreaterThan(max)) {
+                        return decline(checks, "velocity_limit", DeclineReason.VELOCITY_LIMIT,
+                                Money.of(used.amountMinor(), currency) + " approved in the last " + window + "; "
+                                        + amount + " more would pass the " + max + " limit");
+                    }
+                }
+                checks.add(pass("velocity_limit", describeUsage(limit, used, amount)));
+            }
         }
 
         // 6b. Agent's total budget
@@ -181,7 +286,7 @@ public final class AuthorizationRules {
         }
 
         // 7. Money in the company's account (only now do we lock it)
-        Money available = Money.of(availableBalance.getAsLong(), amount.currency().getCurrencyCode());
+        Money available = Money.of(lookups.availableBalance().getAsLong(), amount.currency().getCurrencyCode());
         if (amount.isGreaterThan(available)) {
             return decline(checks, "sufficient_funds", DeclineReason.INSUFFICIENT_FUNDS,
                     "Company has " + available + " available, needs " + amount);
@@ -227,7 +332,36 @@ public final class AuthorizationRules {
             }
             checks.add(pass("agent_intent", "Copilot judged the purchase consistent with the mandate" + reason));
         }
+        if (mandate.approvalAboveMinor() != null) {
+            String currency = currencyOrUsd(swipe.currency());
+            Money threshold = Money.of(mandate.approvalAboveMinor(), currency);
+            Money amount = Money.of(swipe.amountMinor(), currency);
+            if (mandate.needsApproval(swipe.amountMinor())) {
+                if (agent.approvedBy() == null) {
+                    return decline(checks, "agent_human_approval", outside,
+                            amount + " is over the " + threshold + " a person must approve, and nobody has");
+                }
+                checks.add(pass("agent_human_approval", "Approved by " + agent.approvedBy()
+                        + " (over the " + threshold + " approval threshold)"));
+            } else {
+                checks.add(pass("agent_human_approval", amount + " is within the " + threshold
+                        + " the agent may spend without asking"));
+            }
+        }
         return null;
+    }
+
+    private static String describeUsage(VelocityLimit limit, Usage used, Money amount) {
+        String currency = amount.currency().getCurrencyCode();
+        List<String> parts = new ArrayList<>();
+        if (limit.maxCount() != null) {
+            parts.add((used.count() + 1) + " of " + limit.maxCount() + " swipes");
+        }
+        if (limit.maxAmountMinor() != null) {
+            parts.add(Money.of(used.amountMinor(), currency).plus(amount) + " of "
+                    + Money.of(limit.maxAmountMinor(), currency));
+        }
+        return String.join(", ", parts) + " in the last " + limit.windowLabel() + " after this purchase";
     }
 
     private static String normalize(String merchant) {

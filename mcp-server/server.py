@@ -21,13 +21,21 @@ COMPANY_ID = os.environ.get("CARD_ENGINE_COMPANY_ID", "c0000000-0000-0000-0000-0
 # Caps an agent can't raise for itself, whatever it asks for.
 MAX_BUDGET_USD = float(os.environ.get("AGENT_MAX_BUDGET_USD", "100"))
 MAX_HOURS = int(os.environ.get("AGENT_MAX_HOURS", "72"))
+# Purchases above this wait for a person. An agent can ask for a lower threshold, never a higher one.
+# Empty means only what the agent asks for.
+_APPROVAL_CAP = os.environ.get("AGENT_APPROVAL_ABOVE_USD", "50").strip()
+APPROVAL_ABOVE_USD = float(_APPROVAL_CAP) if _APPROVAL_CAP else None
+# Stops a runaway agent loop: at most this many approved purchases in any hour.
+MAX_PURCHASES_PER_HOUR = int(os.environ.get("AGENT_MAX_PURCHASES_PER_HOUR", "20"))
 
 mcp = MCPServer(
     name="card-auth-engine",
     instructions=(
         "Company cards for AI agents. Call request_agent_card once with an honest purpose, "
         "then pay with that card. Describe every purchase truthfully: an AI checks each "
-        "description against the purpose and declines anything outside it."
+        "description against the purpose and declines anything outside it. Large purchases "
+        "wait for a person: when pay returns pending_approval, tell the user and check back "
+        "later with check_approval instead of paying again."
     ),
 )
 
@@ -80,8 +88,17 @@ def card_summary(agent_card: dict) -> dict:
         "allowed_merchants": mandate.get("allowed_merchants"),
         "expires_at": mandate.get("expires_at"),
         "single_use": mandate["single_use"],
+        "needs_approval_above": dollars(mandate.get("approval_above_minor")),
+        "max_purchases_per_hour": mandate.get("max_purchases_per_hour"),
+        "spent": dollars(agent_card.get("spent_minor", 0)),
+        "remaining_budget": dollars(agent_card.get("remaining_budget_minor")),
         "mandate_hash": mandate["mandate_hash"],
     }
+
+
+def lower_of(a: float | None, b: float | None) -> float | None:
+    values = [v for v in (a, b) if v is not None]
+    return min(values) if values else None
 
 
 @mcp.tool(annotations=ToolAnnotations(title="Request an agent card", destructiveHint=False))
@@ -98,6 +115,10 @@ def request_agent_card(
     ] = None,
     single_use: bool = False,
     expires_in_hours: Annotated[int, Field(gt=0)] = 24,
+    approval_above_usd: Annotated[
+        float | None, Field(gt=0, description="Ask a person before any purchase above this")
+    ] = None,
+    max_purchases_per_hour: Annotated[int | None, Field(gt=0, le=1000)] = None,
 ) -> dict:
     """Get a virtual company card for one task. Its budget and expiry are capped by the operator."""
     if budget_usd > MAX_BUDGET_USD:
@@ -115,6 +136,14 @@ def request_agent_card(
             "single_use": single_use,
             "expires_in_hours": min(expires_in_hours, MAX_HOURS),
             "require_intent_check": True,
+            "approval_above_minor": (
+                cents(threshold)
+                if (threshold := lower_of(approval_above_usd, APPROVAL_ABOVE_USD))
+                else None
+            ),
+            "max_purchases_per_hour": min(
+                max_purchases_per_hour or MAX_PURCHASES_PER_HOUR, MAX_PURCHASES_PER_HOUR
+            ),
         },
     )
     return card_summary(created)
@@ -132,7 +161,11 @@ def pay(
         str, Field(min_length=3, max_length=2000, description="What exactly you are buying")
     ],
 ) -> dict:
-    """Pay a merchant. Approved only if the purchase fits the card's purpose and limits."""
+    """Pay a merchant. Approved only if the purchase fits the card's purpose and limits.
+
+    Above the card's approval threshold the result is pending_approval: a person decides,
+    and check_approval tells you the outcome. Don't pay again while it's pending.
+    """
     result = call(
         "POST",
         f"/agent-cards/{card_id}/purchases",
@@ -142,7 +175,9 @@ def pay(
             "description": description,
         },
     )
-    return {
+    status = result.get("status") or ("approved" if result["approved"] else "declined")
+    out = {
+        "status": status,
         "approved": result["approved"],
         "decline_reason": result.get("decline_reason"),
         "ai_check": result.get("intent_verdict"),
@@ -150,6 +185,29 @@ def pay(
         "authorization_id": result.get("authorization_id"),
         "mandate_hash": result.get("mandate_hash"),
     }
+    if status == "pending_approval":
+        out["approval_id"] = result.get("approval_id")
+        out["next_step"] = "A person must approve this purchase. Call check_approval later."
+    return out
+
+
+@mcp.tool(annotations=ToolAnnotations(title="Check a purchase approval", readOnlyHint=True))
+def check_approval(approval_id: str) -> dict:
+    """Whether a person has approved a purchase that was over the card's approval threshold."""
+    a = call("GET", f"/agent-approvals/{approval_id}")
+    out = {
+        "status": a["status"],
+        "merchant": a["merchant_name"],
+        "amount": dollars(a["amount_minor"]),
+        "decided_by": a.get("decided_by"),
+        "decided_at": a.get("decided_at"),
+        "expires_at": a["expires_at"],
+    }
+    if a.get("authorization_id"):
+        out["authorization_id"] = a["authorization_id"]
+        out["paid"] = bool(a.get("swipe_approved"))
+        out["decline_reason"] = a.get("swipe_decline_reason")
+    return out
 
 
 @mcp.tool(annotations=ToolAnnotations(title="Get an agent card", readOnlyHint=True))

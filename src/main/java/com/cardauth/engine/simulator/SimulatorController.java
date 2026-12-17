@@ -17,9 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class SimulatorController {
 
     private final CardNetworkSimulator simulator;
+    private final CardTestingAttack attack;
 
-    public SimulatorController(CardNetworkSimulator simulator) {
+    public SimulatorController(CardNetworkSimulator simulator, CardTestingAttack attack) {
         this.simulator = simulator;
+        this.attack = attack;
+    }
+
+    /** Plays a card-testing attack: tiny swipes from a leaked batch of cards. See docs/risk-rules.md. */
+    @PostMapping("/card-testing-attack")
+    public CardTestingAttack.AttackResult cardTestingAttack() {
+        return attack.run();
     }
 
     /** Body is optional; leave out card_id for a random card. */

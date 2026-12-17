@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useState } from 'react'
-import { api, type Explanation, type RuleCheck } from '../lib/api'
+import { api, type AuthorizationView, type Explanation, type RuleCheck } from '../lib/api'
 import { clock, copilotCost, DECLINE_LABELS, isAgent, isPhone, mccLabel, money, ms, RULE_LABELS } from '../lib/format'
 import { useCopilot } from '../lib/useCopilot'
 import type { Receipt } from '../lib/useLiveFeed'
@@ -85,6 +85,7 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
   const reduceMotion = useReducedMotion()
   const [open, setOpen] = useState(false)
   const [rules, setRules] = useState<RuleCheck[] | null>(null)
+  const [view, setView] = useState<AuthorizationView | null>(null)
   const [rulesError, setRulesError] = useState(false)
   const byNetwork = r.decidedBy === 'network_stand_in'
 
@@ -94,7 +95,9 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
     if (next && !r.waitingToSync) {
       setRulesError(false)
       try {
-        setRules((await api.authorization(r.id)).rules_evaluated)
+        const v = await api.authorization(r.id)
+        setView(v)
+        setRules(v.rules_evaluated)
       } catch {
         setRulesError(true)
       }
@@ -184,6 +187,7 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
             ) : (
               <>
                 <RuleList rules={rules} error={rulesError} />
+                {view && <VersionLines view={view} />}
                 <ExplainBox authorizationId={r.id} />
               </>
             )}
@@ -192,6 +196,26 @@ function ReceiptItem({ receipt: r }: { receipt: Receipt }) {
       </AnimatePresence>
       <div className="perforation" aria-hidden />
     </motion.li>
+  )
+}
+
+/** Which version of the card's rules decided, and what a shadow draft would have said. */
+function VersionLines({ view }: { view: AuthorizationView }) {
+  if (view.controls_version === undefined && view.shadow_version === undefined) return null
+  const disagrees = view.shadow_version !== undefined && view.shadow_approved !== view.approved
+  return (
+    <div className="mx-6 mb-3 space-y-0.5 text-[12px] text-ink-soft">
+      {view.controls_version !== undefined && <p>Decided by rules version {view.controls_version}.</p>}
+      {view.shadow_version !== undefined && (
+        <p className={disagrees ? 'font-semibold text-held' : undefined}>
+          Shadow draft v{view.shadow_version} would have{' '}
+          {view.shadow_approved
+            ? 'approved'
+            : `declined: ${DECLINE_LABELS[view.shadow_decline_reason!] ?? view.shadow_decline_reason}`}
+          {disagrees ? ' (disagrees)' : ''}.
+        </p>
+      )}
+    </div>
   )
 }
 

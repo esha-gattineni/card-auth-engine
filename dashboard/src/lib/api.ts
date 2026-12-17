@@ -11,6 +11,8 @@ export type DeclineReason =
   | 'merchant_category_blocked'
   | 'over_transaction_limit'
   | 'over_monthly_limit'
+  | 'velocity_limit'
+  | 'suspected_card_testing'
   | 'insufficient_funds'
   | 'stand_in_declined'
   | 'outside_agent_mandate'
@@ -27,11 +29,26 @@ export interface CompanySummary {
   currency: string
 }
 
+/** At most max_count approved swipes, and at most max_amount_minor, in any rolling window. */
+export interface VelocityLimit {
+  window_minutes: number
+  max_count?: number
+  max_amount_minor?: number
+}
+
 export interface CardControls {
   per_txn_limit_minor?: number
   monthly_limit_minor?: number
   allowed_mccs?: string[]
   blocked_mccs?: string[]
+  velocity?: VelocityLimit[]
+}
+
+/** A draft of a card's rules running in shadow: checked on every swipe, deciding nothing. */
+export interface ShadowRules {
+  controls: CardControls
+  version: number
+  started_at: string
 }
 
 export interface Card {
@@ -41,7 +58,110 @@ export interface Card {
   last4: string
   status: CardStatus
   controls: CardControls
+  controls_version: number
+  shadow?: ShadowRules
   spent_this_month_minor: number
+}
+
+export interface ControlsVersion {
+  version: number
+  kind: 'live' | 'shadow'
+  controls: CardControls
+  note?: string
+  created_at: string
+}
+
+export interface BacktestChange {
+  authorization_id: string
+  at: string
+  merchant_name: string
+  mcc: string
+  amount_minor: number
+  was_approved: boolean
+  was_decline_reason?: DeclineReason
+  now_approved: boolean
+  now_decline_reason?: DeclineReason
+  detail?: string
+}
+
+export interface BacktestReport {
+  from: string
+  to: string
+  swipes: number
+  current: { approved: number; approved_minor: number; declined: number }
+  draft: { approved: number; approved_minor: number; declined: number }
+  newly_declined: number
+  newly_declined_minor: number
+  newly_approved: number
+  newly_approved_minor: number
+  draft_declines_by_reason: Partial<Record<DeclineReason, number>>
+  changes: BacktestChange[]
+  changes_truncated: boolean
+  assumptions: string[]
+}
+
+export interface ShadowChange {
+  authorization_id: string
+  at: string
+  merchant_name: string
+  amount_minor: number
+  live_approved: boolean
+  live_decline_reason?: DeclineReason
+  shadow_approved: boolean
+  shadow_decline_reason?: DeclineReason
+}
+
+export interface ShadowReport {
+  version: number
+  started_at: string
+  swipes: number
+  agreed: number
+  would_decline: number
+  would_decline_minor: number
+  would_approve: number
+  would_approve_minor: number
+  draft_declines_by_reason: Partial<Record<DeclineReason, number>>
+  changes: ShadowChange[]
+}
+
+export interface RiskAlert {
+  id: string
+  kind: 'card_testing_card' | 'card_testing_merchant'
+  card_id?: string
+  card_last4?: string
+  cardholder_name?: string
+  company_id?: string
+  merchant_name?: string
+  detail: string
+  action: 'card_frozen' | 'merchant_blocked'
+  created_at: string
+}
+
+export interface AttackResult {
+  merchant_name: string
+  attempts: number
+  approved: number
+  declined_for_card_testing: number
+  cards_frozen: number
+}
+
+export interface AgentApproval {
+  id: string
+  card_id: string
+  status: 'pending' | 'approving' | 'approved' | 'declined' | 'expired'
+  agent_name: string
+  merchant_name: string
+  mcc: string
+  amount_minor: number
+  description: string
+  verdict: string
+  reason?: string
+  decided_by?: string
+  authorization_id?: string
+  expires_at: string
+  created_at: string
+  swipe_approved?: boolean
+  swipe_decline_reason?: DeclineReason
 }
 
 export interface RuleCheck {
@@ -75,6 +195,11 @@ export interface AuthorizationView {
   engine_decline_reason?: DeclineReason
   uncovered_minor: number
   created_at: string
+  controls_version?: number
+  shadow_version?: number
+  shadow_approved?: boolean
+  shadow_decline_reason?: DeclineReason
+  mandate_hash?: string
 }
 
 /** Pushed over /events for every decision and every change after it. */
@@ -248,6 +373,8 @@ export interface AgentMandate {
   expires_at?: string
   single_use: boolean
   require_intent_check: boolean
+  approval_above_minor?: number
+  max_purchases_per_hour?: number
   mandate_hash: string
   created_at: string
 }
@@ -255,6 +382,8 @@ export interface AgentMandate {
 export interface AgentCard {
   card: Card
   mandate: AgentMandate
+  spent_minor: number
+  remaining_budget_minor?: number
 }
 
 export interface NewAgentCard {
@@ -268,6 +397,8 @@ export interface NewAgentCard {
   expires_in_hours?: number
   single_use?: boolean
   require_intent_check?: boolean
+  approval_above_minor?: number
+  max_purchases_per_hour?: number
 }
 
 export type IntentVerdict = 'consistent' | 'inconsistent' | 'unclear' | 'unavailable' | 'not_required'
@@ -275,12 +406,14 @@ export type IntentVerdict = 'consistent' | 'inconsistent' | 'unclear' | 'unavail
 export interface AgentPurchaseResult {
   approved: boolean
   decline_reason?: DeclineReason
-  authorization_id: string
+  authorization_id?: string
   available_after_minor?: number
   intent_verdict: IntentVerdict
   intent_reason?: string
   model_used?: string
   mandate_hash: string
+  status: 'approved' | 'declined' | 'pending_approval'
+  approval_id?: string
 }
 
 export class ApiError extends Error {
@@ -343,6 +476,21 @@ export const api = {
       amount_minor: cents,
       description,
     }),
+  agentApprovals: (companyId: string, status = 'pending') =>
+    request<AgentApproval[]>(`/companies/${companyId}/agent-approvals?status=${status}`),
+  approveAgentPurchase: (id: string) => send<AgentPurchaseResult>('POST', `/agent-approvals/${id}/approve`, { by: 'Dashboard admin' }),
+  declineAgentPurchase: (id: string) => send<AgentApproval>('POST', `/agent-approvals/${id}/decline`, { by: 'Dashboard admin' }),
+  backtest: (cardId: string, controls: CardControls, days = 30) =>
+    send<BacktestReport>('POST', `/cards/${cardId}/backtest`, { controls, days }),
+  startShadow: (cardId: string, controls: CardControls) => send<Card>('PUT', `/cards/${cardId}/shadow-controls`, controls),
+  stopShadow: (cardId: string) => send<Card>('DELETE', `/cards/${cardId}/shadow-controls`),
+  promoteShadow: (cardId: string) => send<Card>('POST', `/cards/${cardId}/shadow-controls/promote`),
+  shadowReport: (cardId: string) => request<ShadowReport>(`/cards/${cardId}/shadow-report`),
+  versions: (cardId: string) => request<ControlsVersion[]>(`/cards/${cardId}/controls/versions`),
+  rollback: (cardId: string, version: number) => send<Card>('POST', `/cards/${cardId}/controls/versions/${version}/rollback`),
+  riskAlerts: (companyId?: string) =>
+    request<RiskAlert[]>(`/risk/alerts?limit=20${companyId ? `&company_id=${companyId}` : ''}`),
+  cardTestingAttack: () => send<AttackResult>('POST', '/simulator/card-testing-attack'),
 }
 
 export type LiveMessage =
@@ -350,6 +498,8 @@ export type LiveMessage =
   | { type: 'funding'; event: FundingEvent }
   | { type: 'engine'; event: EngineStatus }
   | { type: 'reconciliation'; event: Reconciliation }
+  | { type: 'risk_alert'; event: RiskAlert }
+  | { type: 'agent_approval'; event: AgentApproval }
 
 const SWIPE_KINDS: SwipeEvent['kind'][] = [
   'authorization', 'duplicate', 'capture', 'reversal', 'refund', 'expiry', 'stand_in', 'advice',
@@ -367,5 +517,7 @@ export function subscribe(onMessage: (m: LiveMessage) => void, onConnection: (co
   source.addEventListener('funding', (msg) => onMessage({ type: 'funding', event: parse(msg) }))
   source.addEventListener('engine', (msg) => onMessage({ type: 'engine', event: parse(msg) }))
   source.addEventListener('reconciliation', (msg) => onMessage({ type: 'reconciliation', event: parse(msg) }))
+  source.addEventListener('risk_alert', (msg) => onMessage({ type: 'risk_alert', event: parse(msg) }))
+  source.addEventListener('agent_approval', (msg) => onMessage({ type: 'agent_approval', event: parse(msg) }))
   return () => source.close()
 }

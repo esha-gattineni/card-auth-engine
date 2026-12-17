@@ -28,7 +28,32 @@ def engine(monkeypatch):
         calls.append((request.method, request.url.path, body))
         if request.url.path == "/agent-cards" and request.method == "POST":
             return httpx.Response(201, json=CARD)
+        if request.url.path == "/agent-approvals/appr-1":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "approved",
+                    "merchant_name": "Delta",
+                    "amount_minor": 45000,
+                    "decided_by": "Esha",
+                    "decided_at": "2026-12-17T10:00:00Z",
+                    "expires_at": "2026-12-18T09:00:00Z",
+                    "authorization_id": "auth-9",
+                    "swipe_approved": True,
+                },
+            )
         if request.url.path.endswith("/purchases"):
+            if body["amount_minor"] > 20000:
+                return httpx.Response(
+                    200,
+                    json={
+                        "approved": False,
+                        "status": "pending_approval",
+                        "approval_id": "appr-1",
+                        "intent_verdict": "consistent",
+                        "mandate_hash": "ab" * 32,
+                    },
+                )
             if body["description"].startswith("gift"):
                 return httpx.Response(
                     200,
@@ -91,6 +116,29 @@ def test_engine_errors_are_readable(engine):
         server.get_agent_card("missing")
 
 
+def test_approval_threshold_and_hourly_limit_cant_exceed_the_operator_caps(engine):
+    server.request_agent_card(
+        "bot", "Book team travel", 50, approval_above_usd=500, max_purchases_per_hour=999
+    )
+    body = engine[-1][2]
+    assert body["approval_above_minor"] == round(server.APPROVAL_ABOVE_USD * 100)
+    assert body["max_purchases_per_hour"] == server.MAX_PURCHASES_PER_HOUR
+
+    server.request_agent_card("bot", "Book team travel", 50, approval_above_usd=10, max_purchases_per_hour=3)
+    body = engine[-1][2]
+    assert body["approval_above_minor"] == 1000 and body["max_purchases_per_hour"] == 3
+
+
+def test_a_large_purchase_waits_for_a_person(engine):
+    pending = server.pay("card-1", "Delta", "4511", 450, "Flight to the offsite")
+    assert pending["status"] == "pending_approval" and pending["approval_id"] == "appr-1"
+    assert "check_approval" in pending["next_step"]
+
+    done = server.check_approval("appr-1")
+    assert done["status"] == "approved" and done["paid"] is True
+    assert done["decided_by"] == "Esha" and done["amount"] == "$450.00"
+
+
 async def test_tools_are_registered():
     names = {t.name for t in await server.mcp.list_tools()}
-    assert names == {"request_agent_card", "pay", "get_agent_card", "list_purchases"}
+    assert names == {"request_agent_card", "pay", "get_agent_card", "list_purchases", "check_approval"}

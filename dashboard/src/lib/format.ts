@@ -23,6 +23,8 @@ export const DECLINE_LABELS: Record<DeclineReason, string> = {
   merchant_category_blocked: 'Merchant category not allowed',
   over_transaction_limit: 'Over the per-purchase limit',
   over_monthly_limit: 'Over the monthly limit',
+  velocity_limit: 'Too much, too fast (velocity limit)',
+  suspected_card_testing: 'Looks like card testing',
   insufficient_funds: 'Not enough money in the account',
   stand_in_declined: 'Declined by the network (engine offline)',
   outside_agent_mandate: "Outside the agent's mandate",
@@ -57,6 +59,17 @@ export const RULE_LABELS: Record<string, string> = {
   agent_merchant_allowed: "Agent's allowed merchants",
   agent_intent: 'AI check: fits the mandate',
   agent_budget: "Agent's total budget",
+  agent_human_approval: 'Approved by a person',
+  velocity_limit: 'Velocity limit',
+  card_testing: 'Card-testing check',
+}
+
+/** "5 swipes per 10 minutes", "$1,000.00 per 1 day". */
+export function velocityText(v: { window_minutes: number; max_count?: number; max_amount_minor?: number }) {
+  const m = v.window_minutes
+  const window = m % 1440 === 0 ? (m === 1440 ? 'day' : `${m / 1440} days`) : m % 60 === 0 ? (m === 60 ? 'hour' : `${m / 60} hours`) : `${m} minutes`
+  const parts = [v.max_count !== undefined && `${v.max_count} swipes`, v.max_amount_minor !== undefined && money(v.max_amount_minor)]
+  return `${parts.filter(Boolean).join(' and ')} per ${window}`
 }
 
 /** "claude · $0.0002 · 420 ms": which model the copilot used and what it cost. */

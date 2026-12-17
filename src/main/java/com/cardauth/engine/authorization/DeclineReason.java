@@ -10,6 +10,10 @@ public enum DeclineReason {
     MERCHANT_CATEGORY_BLOCKED,
     OVER_TRANSACTION_LIMIT,
     OVER_MONTHLY_LIMIT,
+    /** Too many approved swipes, or too much money, in a rolling window. */
+    VELOCITY_LIMIT,
+    /** A burst of tiny swipes that looks like someone testing stolen card numbers. */
+    SUSPECTED_CARD_TESTING,
     INSUFFICIENT_FUNDS,
     /** Declined by the card network's backup rules while our engine was down. */
     STAND_IN_DECLINED,

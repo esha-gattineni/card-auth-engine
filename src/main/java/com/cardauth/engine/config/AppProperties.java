@@ -12,7 +12,8 @@ public record AppProperties(
         Demo demo,
         Simulator simulator,
         Cors cors,
-        Copilot copilot) {
+        Copilot copilot,
+        Risk risk) {
 
     /** Load the demo companies and cards when the database is empty. */
     public record Demo(boolean seedOnStartup) {
@@ -34,6 +35,26 @@ public record AppProperties(
 
         public boolean enabled() {
             return baseUrl != null && !baseUrl.isBlank();
+        }
+    }
+
+    /**
+     * Card-testing detection. Only swipes at or under {@code smallAmountMinor} are looked at.
+     * A card is suspected after {@code cardAttempts} tiny swipes, or tiny swipes at
+     * {@code cardMerchants} different merchants, within {@code windowMinutes}. A merchant is
+     * suspected when tiny swipes from {@code merchantCards} different cards arrive in the window.
+     */
+    public record Risk(boolean cardTestingEnabled, long smallAmountMinor, int windowMinutes,
+                       int cardAttempts, int cardMerchants, int merchantCards) {
+
+        public Risk {
+            if (smallAmountMinor < 1 || smallAmountMinor > 500) {
+                // 500 matches the partial index authorizations_small_by_merchant_idx
+                throw new IllegalArgumentException("app.risk.small-amount-minor must be between 1 and 500");
+            }
+            if (windowMinutes < 1 || cardAttempts < 2 || cardMerchants < 2 || merchantCards < 2) {
+                throw new IllegalArgumentException("app.risk thresholds are too low");
+            }
         }
     }
 

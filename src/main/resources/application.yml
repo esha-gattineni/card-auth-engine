@@ -38,6 +38,15 @@ app:
     # Agent purchases wait for this check before the swipe, so it gets a tighter budget.
     intent-timeout-ms: ${COPILOT_INTENT_TIMEOUT_MS:8000}
 
+  # Card-testing detection: bursts of tiny swipes. See docs/risk-rules.md.
+  risk:
+    card-testing-enabled: ${CARD_TESTING_ENABLED:true}
+    small-amount-minor: ${CARD_TESTING_SMALL_AMOUNT_MINOR:200}
+    window-minutes: ${CARD_TESTING_WINDOW_MINUTES:10}
+    card-attempts: ${CARD_TESTING_CARD_ATTEMPTS:5}
+    card-merchants: ${CARD_TESTING_CARD_MERCHANTS:3}
+    merchant-cards: ${CARD_TESTING_MERCHANT_CARDS:5}
+
 management:
   endpoints:
     web:
