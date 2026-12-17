@@ -64,10 +64,27 @@ If a company was short, the gap comes from a `stand_in_exposure` system account 
 **21. The phone terminal uses the same path as a real swipe.**
 `POST /terminal/payments` goes through the card network gateway and the authorization engine like any other swipe; it isn't a shortcut. That's why it also falls back to stand-in during an outage.
 
+**22. Velocity limits count approved swipes only, in the database, under the card lock.**
+A burst of declines can't lock a cardholder out, and two simultaneous swipes can't both slip under the limit (the card row lock already serializes them). One indexed query per window, and only when every cheaper rule has passed. A running counter would be faster at scale; at this size the query keeps the rule exact and easy to explain.
+
+**23. Card testing is caught before any of the card's own rules, and only looks at tiny amounts.**
+A tester doesn't care about the card's categories, so the check runs right after "card is active". Amounts over $2 skip it entirely, so normal swipes pay nothing. A tested card is frozen (its number is known to be compromised); cards tested at a merchant aren't (their owners are victims), the merchant's tiny swipes are declined instead.
+
+**24. Every rules change is a version, and every decision is stamped with one.**
+Same reasoning as the append-only ledger: you should be able to answer "which rules made this decision?" for any swipe, forever. Versions are append-only by trigger; rollback is a new version.
+
+**25. Shadow and backtest use the same rules function as the live path.**
+`AuthorizationRules.evaluate` is pure, so the shadow draft runs in the live transaction with the same inputs, and the backtest replays history through it with simulated totals. Neither can drift from what the engine would really decide. The shadow draft reads the balance without a lock, so it never adds contention.
+
+**26. A person's approval of an agent purchase is a rule check, not an override.**
+The approval is passed into the same authorization path and shows up on the receipt. Budget, funds and expiry are checked again at that moment. A conditional update claims the approval, so it can be swiped only once.
+
 ## Known simplifications (say these out loud in interviews)
 - No authentication. Every endpoint is open, including the simulator, because this is a public demo. A real issuer would authenticate the network with mutual TLS and the dashboard with user logins.
 - The two system accounts (funding source, network settlement) are "hot rows": every top-up locks one, every capture locks the other. At real scale you'd split them per partition or stop tracking a running balance on them.
 - One currency (USD).
 - The card network is simulated; there's no real Visa or Mastercard connection.
 - A real issuer must pay a valid capture even if the company is out of money. Here the capture fails instead.
-- `card_spend_this_month` sums rows on every swipe. At large scale you'd keep a running total per card per month.
+- `card_spend_this_month` sums rows on every swipe. At large scale you'd keep a running total per card per month. Velocity windows work the same way.
+- Card-testing thresholds are global, not per company or per merchant category.
+- The backtest assumes every swipe that wasn't declined for insufficient funds had the money, because the company's balance at the time depended on other cards too.

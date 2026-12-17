@@ -57,10 +57,65 @@ public class CardService {
         return get(id);
     }
 
+    /** Replaces the live rules. Every change is a new numbered version; old versions are kept. */
     @Transactional
     public Card setControls(UUID id, CardControls controls) {
+        return setControls(id, controls, null);
+    }
+
+    @Transactional
+    public Card setControls(UUID id, CardControls controls, String note) {
         cards.lockStatus(id).orElseThrow(() -> new NotFoundException("card", id));
-        cards.updateControls(id, controls);
+        int version = cards.nextVersion(id);
+        cards.insertVersion(id, version, "live", controls, note);
+        cards.updateControls(id, controls, version);
         return get(id);
+    }
+
+    // ---- shadow mode: try a draft on live traffic before it can decline anyone ----
+
+    /** Starts (or replaces) a shadow draft. Live decisions don't change. */
+    @Transactional
+    public Card startShadow(UUID id, CardControls draft, String note) {
+        cards.lockStatus(id).orElseThrow(() -> new NotFoundException("card", id));
+        int version = cards.nextVersion(id);
+        cards.insertVersion(id, version, "shadow", draft, note);
+        cards.setShadow(id, draft, version);
+        return get(id);
+    }
+
+    @Transactional
+    public Card stopShadow(UUID id) {
+        cards.lockStatus(id).orElseThrow(() -> new NotFoundException("card", id));
+        cards.setShadow(id, null, null);
+        return get(id);
+    }
+
+    /** Makes the shadow draft the live rules, as a new version. */
+    @Transactional
+    public Card promoteShadow(UUID id) {
+        cards.lockStatus(id).orElseThrow(() -> new NotFoundException("card", id));
+        ShadowRules shadow = get(id).shadow();
+        if (shadow == null) {
+            throw new ApiException(HttpStatus.CONFLICT, "no_shadow_rules", "This card has no rules running in shadow");
+        }
+        cards.setShadow(id, null, null);
+        return setControls(id, shadow.controls(), "Promoted from shadow version " + shadow.version());
+    }
+
+    @Transactional(readOnly = true)
+    public List<ControlsVersion> versions(UUID id) {
+        get(id);
+        return cards.versions(id);
+    }
+
+    /** Puts an earlier version's rules back, as a new version. */
+    @Transactional
+    public Card rollback(UUID id, int version) {
+        get(id);
+        ControlsVersion old = cards.version(id, version)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "rules_version_not_found",
+                        "Card " + id + " has no rules version " + version));
+        return setControls(id, old.controls(), "Rolled back to version " + version);
     }
 }

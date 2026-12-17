@@ -1,6 +1,6 @@
 DB_EXEC = docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U cardauth -d cardauth
 
-.PHONY: help up down run test dashboard db-reset db-migrate db-seed test-db psql loadtest
+.PHONY: help up down run test dashboard copilot mcp db-reset db-migrate db-seed test-db psql loadtest
 
 help:          ## list commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -16,6 +16,12 @@ run: up        ## start the API on :8080 (creates tables and demo data on first 
 
 dashboard:     ## start the dashboard on :5173, reachable from phones on your Wi-Fi (run `make run` first)
 	cd dashboard && npm install && npm run dev -- --host
+
+copilot:       ## start the AI copilot (LLM router) on :8000; needs ../llm-orchestration-router and its .env
+	docker compose --profile copilot up -d --build router
+
+mcp:           ## run the MCP server for AI agents (stdio), against the API on :8080
+	cd mcp-server && pip install -q -r requirements.txt && python server.py
 
 test:          ## run all Java tests (Docker must be running)
 	./mvnw test
