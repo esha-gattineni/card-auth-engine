@@ -29,6 +29,15 @@ An advice whose payment ID already belongs to a *different* payment can't be rec
 
 The books stay exact the whole time: every one of those steps is a balanced double-entry transaction, and the exposure account's balance is exactly how much the bank has fronted.
 
+## If the server crashes during an outage
+
+Each stand-in decision is saved in `stand_in_advices` **before** the merchant gets the answer. It stays `pending` until the engine has recorded it.
+
+- **Restart during the outage:** on startup the engine catches up on everything still pending.
+- **Crash halfway through catching up:** the rest is still pending, so the next run picks it up. If one was recorded but not ticked off yet, it's sent again and the engine returns the same result without holding the money twice.
+- **A temporary error:** it stays pending and is retried every 30 seconds.
+- **The engine can't accept it** (for example, the payment ID belongs to a different payment): it's marked `failed` with the reason, for a person to review.
+
 ## Worked example
 
 Tiny Coffee Co has **$40**. The engine is down. Sam swipes **$100** at a restaurant.
@@ -47,5 +56,5 @@ On the dashboard, click **Engine online: take it down** (or press `O`), swipe a 
 
 - Only real-time authorizations go down. Captures and refunds keep flowing, as real clearing files do.
 - When catching up, the engine checks the company's balance **at catch-up time**, not at the moment of the swipe.
-- The network's queue lives in memory. A real network stores advices durably and retries until the issuer acknowledges them.
+- The network's queue is a table in the same database as the engine. A real network keeps its own.
 - The demo doesn't collect fronted money back from the company; the exposure balance just shows what's owed.
