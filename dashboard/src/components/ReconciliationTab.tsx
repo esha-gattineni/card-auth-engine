@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, type Discrepancy, type DiscrepancyKind, type ReconciliationRun } from '../lib/api'
 import { clock, money } from '../lib/format'
-import { DEMO_PERSON, Empty, field, Figure, primaryButton, quietButton, Status, TabIntro, useAction } from './tabParts'
+import { useSession } from '../lib/session'
+import { Empty, field, Figure, primaryButton, quietButton, Status, TabIntro, useAction } from './tabParts'
 
 const KINDS: Record<DiscrepancyKind, string> = {
   missing_clearing: 'Missing clearing',
@@ -26,6 +27,7 @@ export function ReconciliationTab() {
   const [runs, setRuns] = useState<ReconciliationRun[]>([])
   const [run, setRun] = useState<ReconciliationRun | null>(null)
   const action = useAction()
+  const { demo } = useSession()
 
   const loadRuns = useCallback(() => api.reconciliationRuns().then((r) => (setRuns(r), r)), [])
   useEffect(() => {
@@ -48,12 +50,16 @@ export function ReconciliationTab() {
         decides, and every decision is kept.
       </TabIntro>
       <div className="mb-8 flex flex-wrap items-center gap-3">
-        <button type="button" disabled={action.busy} onClick={() => compare(api.exampleClearingFile)} className={primaryButton}>
-          {action.busy ? 'Comparing…' : 'Try the five example cases'}
-        </button>
-        <button type="button" disabled={action.busy} onClick={() => compare(api.clearingFile)} className={quietButton}>
-          Compare today’s file
-        </button>
+        {demo && (
+          <>
+            <button type="button" disabled={action.busy} onClick={() => compare(api.exampleClearingFile)} className={primaryButton}>
+              {action.busy ? 'Comparing…' : 'Try the five example cases'}
+            </button>
+            <button type="button" disabled={action.busy} onClick={() => compare(api.clearingFile)} className={quietButton}>
+              Compare today’s file
+            </button>
+          </>
+        )}
         <label className={`cursor-pointer focus-within:outline-2 focus-within:outline-cobalt ${quietButton}`}>
           Upload a file
           <input
@@ -158,7 +164,7 @@ function DiscrepancyItem({ item: d, onRun }: { item: Discrepancy; onRun: (run: R
           className="mt-3 space-y-2"
           onSubmit={(e) => {
             e.preventDefault()
-            void run(async () => onRun(await api.resolveDiscrepancy(d.id, DEMO_PERSON, note, correct)))
+            void run(async () => onRun(await api.resolveDiscrepancy(d.id, note, correct)))
           }}
         >
           <div className="flex flex-wrap gap-2">

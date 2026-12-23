@@ -18,4 +18,9 @@ public record EngineStatus(
         long standInLimitMinor,
         Set<String> standInBlockedMccs,
         Reconciliation lastReconciliation) {
+
+    /** For one company's users: the report lists other companies' payments. */
+    EngineStatus withoutReport() {
+        return new EngineStatus(online, offlineSince, queuedAdvices, standInLimitMinor, standInBlockedMccs, null);
+    }
 }

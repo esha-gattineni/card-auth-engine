@@ -43,7 +43,7 @@ export function EngineSwitch({ engine, busy, onToggle }: { engine: EngineStatus 
 }
 
 /** Full-width band while the engine is down. */
-export function OutageBanner({ engine, busy, onRecover }: { engine: EngineStatus | null; busy: boolean; onRecover: () => void }) {
+export function OutageBanner({ engine, busy, onRecover }: { engine: EngineStatus | null; busy: boolean; onRecover?: () => void }) {
   const reduceMotion = useReducedMotion()
   const elapsed = useElapsed(engine?.online === false ? engine.offline_since : undefined)
   const blocked = engine?.stand_in_blocked_mccs.map(mccLabel).join(' or ').toLowerCase() || 'nothing'
@@ -68,13 +68,15 @@ export function OutageBanner({ engine, busy, onRecover }: { engine: EngineStatus
                 </strong>
               </p>
             </div>
-            <button
-              onClick={onRecover}
-              disabled={busy}
-              className="shrink-0 rounded-md bg-white px-4 py-2.5 text-sm font-bold text-decline hover:bg-paper disabled:opacity-70"
-            >
-              {busy ? 'Catching up…' : 'Bring the engine back'}
-            </button>
+            {onRecover && (
+              <button
+                onClick={onRecover}
+                disabled={busy}
+                className="shrink-0 rounded-md bg-white px-4 py-2.5 text-sm font-bold text-decline hover:bg-paper disabled:opacity-70"
+              >
+                {busy ? 'Catching up…' : 'Bring the engine back'}
+              </button>
+            )}
           </div>
         </motion.div>
       )}

@@ -9,7 +9,7 @@ export default defineConfig({
   build: { chunkSizeWarningLimit: 1000 },
   server: {
     proxy: {
-      '^/(companies|cards|authorizations|network|simulator|events|ledger|engine|terminal|risk|reconciliation)': {
+      '^/(companies|cards|authorizations|network|simulator|events|ledger|engine|terminal|risk|reconciliation|auth)': {
         target: 'http://localhost:8080',
         changeOrigin: true,
       },

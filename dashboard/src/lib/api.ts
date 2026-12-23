@@ -1,5 +1,6 @@
 // Talks to the Java API. All amounts are integer cents (`*_minor`), JSON is snake_case.
 // In development Vite proxies these paths to :8080. In production set VITE_API_URL.
+import { signedOut, token, type DemoUser, type Session } from './session'
 import { uuid } from './uuid'
 
 export const API_URL: string = import.meta.env.VITE_API_URL ?? ''
@@ -341,10 +342,16 @@ export class ApiError extends Error {
 }
 
 async function call(path: string, init?: RequestInit): Promise<Response> {
+  const sentToken = token()
   const res = await fetch(API_URL + path, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
+      ...(init?.headers ?? {}),
+    },
   })
+  if (res.status === 401) signedOut(sentToken)
   if (!res.ok) {
     let message = `Request failed (${res.status})`
     try {
@@ -366,6 +373,10 @@ const send = <T>(method: string, path: string, body?: unknown, headers?: Record<
   request<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body), headers })
 
 export const api = {
+  demoUsers: () => request<DemoUser[]>('/auth/demo-users'),
+  demoLogin: (email: string) => send<Session>('POST', '/auth/demo-login', { email }),
+  login: (email: string, password: string) => send<Session>('POST', '/auth/login', { email, password }),
+  logout: () => call('/auth/logout', { method: 'POST' }),
   companies: () => request<CompanySummary[]>('/companies'),
   cards: (companyId: string) => request<Card[]>(`/companies/${companyId}/cards`),
   recent: (limit = 40) => request<AuthorizationView[]>(`/authorizations?limit=${limit}`),
@@ -400,8 +411,8 @@ export const api = {
     request<ReconciliationRun>('/reconciliation/files', { method: 'POST', body: file, headers: { 'Content-Type': 'text/csv' } }),
   reconciliationRuns: () => request<ReconciliationRun[]>('/reconciliation/runs'),
   reconciliationRun: (id: string) => request<ReconciliationRun>(`/reconciliation/runs/${id}`),
-  resolveDiscrepancy: (id: string, by: string, note: string, correctBooks: boolean) =>
-    send<ReconciliationRun>('POST', `/reconciliation/discrepancies/${id}/resolve`, { by, note, correct_books: correctBooks }),
+  resolveDiscrepancy: (id: string, note: string, correctBooks: boolean) =>
+    send<ReconciliationRun>('POST', `/reconciliation/discrepancies/${id}/resolve`, { note, correct_books: correctBooks }),
   cardTestingAttack: () => send<AttackResult>('POST', '/simulator/card-testing-attack'),
 }
 
@@ -416,18 +427,48 @@ const SWIPE_KINDS: SwipeEvent['kind'][] = [
   'authorization', 'duplicate', 'capture', 'reversal', 'refund', 'expiry', 'stand_in', 'advice',
 ]
 
-/** Opens the live stream. The browser reconnects on its own if the connection drops. */
+/**
+ * Opens the live stream and reconnects if it drops. It reads the stream with fetch, because the
+ * browser's own EventSource can't send the sign-in token.
+ */
 export function subscribe(onMessage: (m: LiveMessage) => void, onConnection: (connected: boolean) => void) {
-  const source = new EventSource(API_URL + '/events')
-  source.onopen = () => onConnection(true)
-  source.onerror = () => onConnection(false)
-  const parse = (msg: Event) => JSON.parse((msg as MessageEvent).data)
-  for (const kind of SWIPE_KINDS) {
-    source.addEventListener(kind, (msg) => onMessage({ type: 'swipe', event: parse(msg) }))
+  const stop = new AbortController()
+
+  function handle(name: string, data: string) {
+    const event = JSON.parse(data)
+    if (SWIPE_KINDS.some((kind) => kind === name)) onMessage({ type: 'swipe', event })
+    else if (name === 'funding' || name === 'engine' || name === 'reconciliation' || name === 'risk_alert') {
+      onMessage({ type: name, event })
+    }
   }
-  source.addEventListener('funding', (msg) => onMessage({ type: 'funding', event: parse(msg) }))
-  source.addEventListener('engine', (msg) => onMessage({ type: 'engine', event: parse(msg) }))
-  source.addEventListener('reconciliation', (msg) => onMessage({ type: 'reconciliation', event: parse(msg) }))
-  source.addEventListener('risk_alert', (msg) => onMessage({ type: 'risk_alert', event: parse(msg) }))
-  return () => source.close()
+
+  async function listen() {
+    const res = await call('/events', { signal: stop.signal, headers: { Accept: 'text/event-stream' } })
+    onConnection(true)
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let text = ''
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) return
+      text += value
+      const blocks = text.split('\n\n') // a blank line ends each event
+      text = blocks.pop()!
+      for (const block of blocks) {
+        const lines = block.split('\n')
+        const name = lines.find((l) => l.startsWith('event:'))?.slice(6).trim()
+        const data = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n')
+        if (name && data) handle(name, data)
+      }
+    }
+  }
+
+  void (async () => {
+    while (!stop.signal.aborted) {
+      await listen().catch(() => {})
+      if (stop.signal.aborted) return
+      onConnection(false)
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
+  })()
+  return () => stop.abort()
 }

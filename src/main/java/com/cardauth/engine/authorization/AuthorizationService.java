@@ -113,7 +113,7 @@ public class AuthorizationService {
     /** The id was decided before: same payment gets the same answer, a different one is refused. */
     private AuthorizationResponse repeatAnswer(AuthorizationRequest request, Decided<AuthorizationResponse> earlier) {
         reusedIds.requireSamePayment(earlier.request(), request, ReusedPaymentIds.Refused.PAYMENT);
-        publishDuplicate(request, earlier.answer());
+        publishDuplicate(request, earlier.companyId(), earlier.answer());
         return earlier.answer();
     }
 
@@ -328,10 +328,10 @@ public class AuthorizationService {
                 response.decisionMs(), response.availableAfterMinor(), OffsetDateTime.now()));
     }
 
-    private void publishDuplicate(AuthorizationRequest request, AuthorizationResponse original) {
+    private void publishDuplicate(AuthorizationRequest request, UUID companyId, AuthorizationResponse original) {
         events.publish("duplicate", new SwipeEvent(
                 "duplicate", original.authorizationId(), request.networkAuthId(),
-                request.cardId(), null, null, null,
+                request.cardId(), null, null, companyId,
                 request.merchant().name(), request.merchant().mcc(), request.amountMinor(), request.currency(),
                 original.approved(), original.declineReason(), null,
                 original.decisionMs(), original.availableAfterMinor(), OffsetDateTime.now()));

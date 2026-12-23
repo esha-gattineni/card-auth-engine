@@ -5,6 +5,7 @@ import com.cardauth.engine.reconciliation.ReconciliationRules.Facts;
 import com.cardauth.engine.reconciliation.ReconciliationRules.Finding;
 import com.cardauth.engine.reconciliation.ReconciliationRun.Discrepancy;
 import com.cardauth.engine.reconciliation.ReconciliationService.BooksChange;
+import com.cardauth.engine.security.Caller;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -267,15 +268,16 @@ class ReconciliationRepository {
                 .list();
     }
 
-    void resolve(UUID id, String by, String note, BooksChange change) {
+    void resolve(UUID id, Caller by, String note, BooksChange change) {
         jdbc.sql("""
                         UPDATE discrepancies
-                           SET resolved_by = :by, resolution_note = :note, resolved_at = now(),
+                           SET resolved_by = :by, resolved_by_user = :user, resolution_note = :note, resolved_at = now(),
                                books_action = :action, correction_minor = :correction,
                                ledger_transaction_ids = CAST(:ledgerIds AS uuid[])
                          WHERE id = :id
                         """)
-                .param("by", by)
+                .param("by", by.name())
+                .param("user", by.userId())
                 .param("note", note)
                 .param("action", change.action())
                 .param("correction", change.correctionMinor())

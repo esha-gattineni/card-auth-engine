@@ -2,6 +2,7 @@ package com.cardauth.engine.events;
 
 import com.cardauth.engine.authorization.AuthStatus;
 import com.cardauth.engine.authorization.DeclineReason;
+import com.cardauth.engine.security.CompanyOwned;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -34,7 +35,7 @@ public record SwipeEvent(
         String decidedBy,
         Boolean engineWouldApprove,
         DeclineReason engineDeclineReason,
-        Long uncoveredMinor) {
+        Long uncoveredMinor) implements CompanyOwned {
 
     /** For events where the stand-in fields don't apply. */
     public SwipeEvent(String kind, UUID authorizationId, String networkId, UUID cardId, String cardLast4,

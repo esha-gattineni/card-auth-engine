@@ -2,9 +2,6 @@ import { useCallback, useRef, useState, type ReactNode } from 'react'
 
 /** Small pieces used by the Reconciliation tab. */
 
-/** The demo has no logins, so every resolution is signed by this name. */
-export const DEMO_PERSON = 'Maya Chen'
-
 export const primaryButton =
   'rounded-md bg-cobalt px-4 py-2 text-sm font-semibold text-white hover:bg-cobalt-deep disabled:opacity-60'
 export const quietButton =

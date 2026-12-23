@@ -110,7 +110,7 @@ public class AuthorizationRepository {
     }
 
     /** An earlier answer together with the payment it was given for. */
-    public record Decided<T>(AuthorizationRequest request, T answer) {
+    public record Decided<T>(AuthorizationRequest request, UUID companyId, T answer) {
     }
 
     private final JdbcClient jdbc;
@@ -127,12 +127,13 @@ public class AuthorizationRepository {
     public Optional<Decided<AuthorizationResponse>> findResponse(String networkAuthId) {
         return jdbc.sql("""
                         SELECT id, approved, decline_reason, available_after_minor, decision_ms,
-                               network_auth_id, card_id, amount_minor, currency, merchant_name, mcc, merchant_country
+                               network_auth_id, card_id, amount_minor, currency, merchant_name, mcc, merchant_country,
+                               (SELECT company_id FROM cards c WHERE c.id = card_id) AS company_id
                           FROM authorizations
                          WHERE network_auth_id = :networkAuthId
                         """)
                 .param("networkAuthId", networkAuthId)
-                .query((rs, row) -> new Decided<>(mapRequest(rs), new AuthorizationResponse(
+                .query((rs, row) -> new Decided<>(mapRequest(rs), rs.getObject("company_id", UUID.class), new AuthorizationResponse(
                         rs.getObject("id", UUID.class),
                         rs.getBoolean("approved"),
                         DeclineReason.fromDb(rs.getString("decline_reason")),
@@ -146,7 +147,8 @@ public class AuthorizationRepository {
         return jdbc.sql("""
                         SELECT id, network_auth_id, approved, engine_would_approve, engine_decline_reason,
                                uncovered_minor,
-                               card_id, amount_minor, currency, merchant_name, mcc, merchant_country
+                               card_id, amount_minor, currency, merchant_name, mcc, merchant_country,
+                               (SELECT company_id FROM cards c WHERE c.id = card_id) AS company_id
                           FROM authorizations
                          WHERE network_auth_id = :networkAuthId
                         """)
@@ -156,7 +158,7 @@ public class AuthorizationRepository {
                     Boolean wouldApproveOrNull = rs.wasNull() ? null : wouldApprove;
                     long uncovered = rs.getLong("uncovered_minor");
                     boolean approved = rs.getBoolean("approved");
-                    return new Decided<>(mapRequest(rs), new AdviceResult(
+                    return new Decided<>(mapRequest(rs), rs.getObject("company_id", UUID.class), new AdviceResult(
                             rs.getObject("id", UUID.class),
                             rs.getString("network_auth_id"),
                             approved,

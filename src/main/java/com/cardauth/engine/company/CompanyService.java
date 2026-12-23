@@ -7,6 +7,7 @@ import com.cardauth.engine.ledger.CompanyAccounts;
 import com.cardauth.engine.ledger.LedgerService;
 import com.cardauth.engine.ledger.MoneyMovements;
 import com.cardauth.engine.money.Money;
+import com.cardauth.engine.security.CompanyOwned;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -20,7 +21,8 @@ public class CompanyService {
     static final String CURRENCY = "USD"; // one currency for now (see docs/decisions.md)
 
     /** Sent to the dashboard when a company is topped up. */
-    public record FundingEvent(UUID companyId, String companyName, long amountMinor, long availableAfterMinor) {
+    public record FundingEvent(UUID companyId, String companyName, long amountMinor, long availableAfterMinor)
+            implements CompanyOwned {
     }
 
     /** A company with its balances, for the dashboard's company list. */

@@ -1,15 +1,24 @@
 package com.cardauth.engine.support;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
 import com.cardauth.engine.authorization.AuthorizationRequest;
 import com.cardauth.engine.card.Card;
 import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardService;
 import com.cardauth.engine.company.CompanyService;
+import com.cardauth.engine.security.AccountService;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcBuilderCustomizer;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
@@ -20,9 +29,39 @@ import org.testcontainers.containers.PostgreSQLContainer;
  * Flyway runs the real migrations against it on startup. Each test creates its
  * own companies and cards, so tests don't depend on each other.
  */
-@SpringBootTest
+@SpringBootTest(properties = {
+    "app.demo.enabled=true",
+    "app.demo.seed-on-startup=true",
+    "app.network-api-key=" + PostgresTestBase.NETWORK_KEY})
+@Import(PostgresTestBase.SignedIn.class)
 @AutoConfigureMockMvc
 public abstract class PostgresTestBase {
+
+    protected static final String NETWORK_KEY = "test-network-key";
+
+    /**
+     * Requests are signed in unless a test says otherwise: as the card network on /network,
+     * and as the bank's admin everywhere else. A test that sets its own Authorization header keeps it.
+     */
+    @TestConfiguration
+    static class SignedIn {
+
+        @Bean
+        MockMvcBuilderCustomizer signIn(ObjectProvider<AccountService> accounts) {
+            AtomicReference<String> admin = new AtomicReference<>();
+            return builder -> builder.defaultRequest(get("/").with(request -> {
+                if (request.getHeader("Authorization") == null) {
+                    if (request.getRequestURI().startsWith("/network/")) {
+                        request.addHeader("Authorization", "Bearer " + NETWORK_KEY);
+                    } else {
+                        admin.compareAndSet(null, accounts.getObject().loginWithoutPassword("admin@demo.local").token());
+                        request.addHeader("Authorization", "Bearer " + admin.get());
+                    }
+                }
+                return request;
+            }));
+        }
+    }
 
     @ServiceConnection
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");

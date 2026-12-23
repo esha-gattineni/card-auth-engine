@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { DeclineReason, StressResult } from '../lib/api'
 import { DECLINE_LABELS } from '../lib/format'
+import { useSession } from '../lib/session'
 import type { Decision, Totals } from '../lib/useLiveFeed'
 import { PhonePanel } from './PhonePanel'
 
@@ -19,13 +20,14 @@ function percentile(sorted: number[], p: number) {
 
 /** Right column: pay from a phone, decision speed, and the stress test that proves the money is safe. */
 export function ProofPanel({ decisions, totals, stress }: { decisions: Decision[]; totals: Totals; stress: StressState }) {
+  const { demo, runsDemo } = useSession()
   return (
     <section aria-label="Phone, speed and safety" className="space-y-8">
-      <PhonePanel phonePayments={totals.phone} />
+      {demo && <PhonePanel phonePayments={totals.phone} />}
       <div className="border-t border-rule pt-6">
         <Speed decisions={decisions} totals={totals} />
       </div>
-      <StressTest stress={stress} />
+      {runsDemo && <StressTest stress={stress} />}
     </section>
   )
 }

@@ -3,6 +3,7 @@ package com.cardauth.engine.company;
 import com.cardauth.engine.company.CompanyService.CompanySummary;
 import com.cardauth.engine.idempotency.IdempotencyService;
 import com.cardauth.engine.ledger.Balances;
+import com.cardauth.engine.security.Caller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
@@ -50,7 +51,8 @@ public class CompanyController {
 
     @GetMapping
     public List<CompanySummary> list() {
-        return companies.list();
+        Caller caller = Caller.current();
+        return companies.list().stream().filter(c -> caller.maySee(c.id())).toList();
     }
 
     /**

@@ -14,6 +14,8 @@ import com.cardauth.engine.authorization.ClearingService;
 import com.cardauth.engine.error.ApiException;
 import com.cardauth.engine.ledger.LedgerService;
 import com.cardauth.engine.reconciliation.ReconciliationRun.Discrepancy;
+import com.cardauth.engine.security.AccountService;
+import com.cardauth.engine.security.Caller;
 import com.cardauth.engine.support.PostgresTestBase;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -38,6 +40,8 @@ class ReconciliationTest extends PostgresTestBase {
 
     private static int next = 0;
 
+    private static Caller maya;
+
     @Autowired
     ExampleCases examples;
 
@@ -57,6 +61,9 @@ class ReconciliationTest extends PostgresTestBase {
     LedgerService ledger;
 
     @Autowired
+    AccountService accounts;
+
+    @Autowired
     JdbcTemplate jdbc;
 
     @Autowired
@@ -67,6 +74,10 @@ class ReconciliationTest extends PostgresTestBase {
 
     @BeforeEach
     void theFiveCases() {
+        if (maya == null) {
+            var user = accounts.createUser("maya-" + UUID.randomUUID() + "@test.local", "Maya Chen", "a long password", null);
+            maya = new Caller(user.id(), user.name(), user.role(), null, null);
+        }
         tag = "test" + ++next;
         file = examples.create(tag);
     }
@@ -188,7 +199,7 @@ class ReconciliationTest extends PostgresTestBase {
         ReconciliationRun run = process(file);
         Object before = ledgerState();
         for (Discrepancy d : mine(run)) {
-            reconciliation.resolve(d.id(), "Maya Chen", "Asked the network about it", false);
+            reconciliation.resolve(d.id(), maya, "Asked the network about it", false);
         }
         assertThat(ledgerState()).isEqualTo(before);
         assertThat(mine(reconciliation.get(run.id()))).allSatisfy(d -> {
@@ -235,7 +246,7 @@ class ReconciliationTest extends PostgresTestBase {
         Discrepancy d = run.discrepancies().stream().filter(x -> auth.equals(x.authorizationId())).findFirst().orElseThrow();
         assertThat(d.kind()).isEqualTo(DiscrepancyKind.AMOUNT_MISMATCH);
 
-        reconciliation.resolve(d.id(), "Maya Chen", "The network is right", true);
+        reconciliation.resolve(d.id(), maya, "The network is right", true);
 
         Discrepancy after = byId(run.id(), d.id());
         assertThat(after.correctionMinor()).isEqualTo(-600);
@@ -249,7 +260,7 @@ class ReconciliationTest extends PostgresTestBase {
         ReconciliationRun run = process(fileOf());
         Discrepancy d = run.discrepancies().stream().filter(x -> auth.equals(x.authorizationId())).findFirst().orElseThrow();
 
-        reconciliation.resolve(d.id(), "Maya Chen", "The merchant never charged it", true);
+        reconciliation.resolve(d.id(), maya, "The merchant never charged it", true);
 
         assertThat(byId(run.id(), d.id()).correctionMinor()).isEqualTo(-4_000);
         assertAuthorization(d, AuthStatus.REVERSED, 0, 0);
@@ -294,7 +305,7 @@ class ReconciliationTest extends PostgresTestBase {
         try (var pool = Executors.newFixedThreadPool(6)) {
             for (Future<Boolean> f : pool.invokeAll(java.util.Collections.nCopies(6, (Callable<Boolean>) () -> {
                 try {
-                    reconciliation.resolve(d.id(), "Maya Chen", "Accepted", true);
+                    reconciliation.resolve(d.id(), maya, "Accepted", true);
                     return true;
                 } catch (ApiException e) {
                     assertThat(e.code()).isEqualTo("already_resolved");
@@ -329,11 +340,17 @@ class ReconciliationTest extends PostgresTestBase {
                 .andExpect(jsonPath("$.discrepancies[?(@.network_auth_id == 'auth-" + tag + "-reversed')].kind")
                         .value("reversal_clearing_conflict"));
         String url = "/reconciliation/discrepancies/" + find(process(file), "reversed").id() + "/resolve";
-        mvc.perform(post(url).contentType(APPLICATION_JSON).content("{\"by\": \"Maya\", \"note\": \" \"}"))
+        mvc.perform(post(url).contentType(APPLICATION_JSON).content("{\"note\": \" \"}"))
                 .andExpect(status().isBadRequest());
-        String body = "{\"by\": \"Maya\", \"note\": \"Merchant confirmed\", \"correct_books\": true}";
+        String body = "{\"by\": \"Someone else\", \"note\": \"Merchant confirmed\", \"correct_books\": true}";
         mvc.perform(post(url).contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
         mvc.perform(post(url).contentType(APPLICATION_JSON).content(body)).andExpect(status().isConflict());
+
+        // Signed with the login (the demo's bank admin), even if the request claims another name
+        assertThat(find(process(file), "reversed").resolvedBy()).isEqualTo("Bank admin");
+        assertThat(jdbc.queryForObject("""
+                SELECT u.email FROM discrepancies d JOIN app_users u ON u.id = d.resolved_by_user WHERE d.network_auth_id = ?
+                """, String.class, "auth-" + tag + "-reversed")).isEqualTo("admin@demo.local");
     }
 
     @Test
@@ -355,14 +372,14 @@ class ReconciliationTest extends PostgresTestBase {
     private Discrepancy correct(String name) {
         ReconciliationRun run = process(file);
         Discrepancy d = find(run, name);
-        reconciliation.resolve(d.id(), "Maya Chen", "Checked with the merchant", true);
+        reconciliation.resolve(d.id(), maya, "Checked with the merchant", true);
         assertThat(ledger.health().healthy()).isTrue();
         return byId(run.id(), d.id());
     }
 
     private void assertRefused(String code, Discrepancy d) {
         Object before = ledgerState();
-        assertThatThrownBy(() -> reconciliation.resolve(d.id(), "Maya Chen", "Fix it", true))
+        assertThatThrownBy(() -> reconciliation.resolve(d.id(), maya, "Fix it", true))
                 .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo(code));
         assertThat(ledgerState()).isEqualTo(before);
         assertThat(byId(d.runId(), d.id()).isResolved()).isFalse();

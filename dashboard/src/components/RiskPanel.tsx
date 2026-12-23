@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type AttackResult, type RiskAlert } from '../lib/api'
 import { clock } from '../lib/format'
+import { useSession } from '../lib/session'
 
 function alertTitle(a: RiskAlert): string {
   switch (a.action) {
@@ -24,6 +25,7 @@ export function RiskPanel({ version, refresh }: { version: number; refresh: () =
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<AttackResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const { runsDemo } = useSession()
 
   useEffect(() => {
     api.riskAlerts().then(setAlerts).catch(() => {})
@@ -49,14 +51,16 @@ export function RiskPanel({ version, refresh }: { version: number; refresh: () =
         Fraudsters check stolen card numbers with tiny purchases. The engine spots the burst, freezes the card and blocks
         the merchant used for testing.
       </p>
-      <button
-        type="button"
-        onClick={attack}
-        disabled={busy}
-        className="mt-3 rounded-md bg-decline px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
-      >
-        {busy ? 'Attacking…' : 'Simulate a card-testing attack'}
-      </button>
+      {runsDemo && (
+        <button
+          type="button"
+          onClick={attack}
+          disabled={busy}
+          className="mt-3 rounded-md bg-decline px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {busy ? 'Attacking…' : 'Simulate a card-testing attack'}
+        </button>
+      )}
       {error && <p className="mt-2 text-sm text-decline">{error}</p>}
       {result && (
         <p className="mt-2 text-sm" aria-live="polite">

@@ -11,8 +11,8 @@ up:            ## start Postgres
 down:          ## stop everything
 	docker compose down
 
-run: up        ## start the API on :8080 (creates tables and demo data on first start)
-	./mvnw spring-boot:run
+run: up        ## start the API on :8080 with the demo data (creates tables on first start)
+	DEMO_MODE=true NETWORK_API_KEY=local-network-key ./mvnw spring-boot:run
 
 dashboard:     ## start the dashboard on :5173, reachable from phones on your Wi-Fi (run `make run` first)
 	cd dashboard && npm install && npm run dev -- --host

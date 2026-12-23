@@ -2,6 +2,7 @@ package com.cardauth.engine.authorization;
 
 import com.cardauth.engine.authorization.AuthorizationRepository.AuthorizationView;
 import com.cardauth.engine.error.NotFoundException;
+import com.cardauth.engine.security.Caller;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,7 +26,9 @@ public class AuthorizationQueryController {
             @RequestParam(name = "card_id", required = false) UUID cardId,
             @RequestParam(name = "company_id", required = false) UUID companyId,
             @RequestParam(name = "limit", defaultValue = "50") int limit) {
-        return authorizations.recent(cardId, companyId, Math.clamp(limit, 1, 500));
+        Caller caller = Caller.current();
+        UUID company = caller.seesEveryCompany() ? companyId : caller.companyId();
+        return authorizations.recent(cardId, company, Math.clamp(limit, 1, 500));
     }
 
     @GetMapping("/authorizations/{id}")

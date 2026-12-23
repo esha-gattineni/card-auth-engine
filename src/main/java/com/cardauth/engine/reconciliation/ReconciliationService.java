@@ -7,6 +7,7 @@ import com.cardauth.engine.error.NotFoundException;
 import com.cardauth.engine.reconciliation.ReconciliationRules.Facts;
 import com.cardauth.engine.reconciliation.ReconciliationRules.Finding;
 import com.cardauth.engine.reconciliation.ReconciliationRun.Discrepancy;
+import com.cardauth.engine.security.Caller;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -102,14 +103,14 @@ public class ReconciliationService {
      *                     from the books as they are now, never typed in.
      */
     @Transactional
-    public ReconciliationRun resolve(UUID discrepancyId, String by, String note, boolean correctBooks) {
+    public ReconciliationRun resolve(UUID discrepancyId, Caller by, String note, boolean correctBooks) {
         Discrepancy d = runs.lockDiscrepancy(discrepancyId)
                 .orElseThrow(() -> new NotFoundException("discrepancy", discrepancyId));
         if (d.isResolved()) {
             throw new ApiException(HttpStatus.CONFLICT, "already_resolved", "Someone already resolved this");
         }
         BooksChange change = correctBooks ? correctBooks(d) : BooksChange.NONE;
-        runs.resolve(discrepancyId, by.strip(), note.strip(), change);
+        runs.resolve(discrepancyId, by, note.strip(), change);
         return get(d.runId());
     }
 
