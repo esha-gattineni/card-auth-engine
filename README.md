@@ -1,52 +1,50 @@
 # Card Authorization Engine
 
-When someone taps a company card, this service says **yes or no**, and keeps the money right even when things fail.
+When someone taps a company card, this service says **yes or no**, keeps the money right even when things fail, and finds any mismatch with the card network's records.
 
 **[Live demo](https://card-auth-engine.vercel.app)** · Java 21, Spring Boot, PostgreSQL, React
 
-## The three problems it solves
+## What it does
 
-1. **Never spend the same money twice.** Two cards can go for the last $100 at the same moment, or a shop can send the same payment again. The money is only used once.
-2. **Never lose an approved payment in a crash.** Every approval made during an outage is saved before the shop hears "yes".
-3. **Never hide a disagreement.** Later, the card network sends its own list of charges. Every difference from our books is found and explained, and a person decides what to do.
+1. **Approves payments safely.** Two cards can go for the last $100 at once, or a shop can send the same payment twice. The money is only used once.
+2. **Survives crashes.** Approvals made during an outage are saved before the shop hears "yes".
+3. **Reconciles.** It compares the card network's clearing records with its own and explains every difference.
+4. **Investigates with AI** *(planned)*. An agent gathers the evidence behind a mismatch and suggests what to do.
 
-I tested the second one by approving 20 payments during an outage, then force-killing the server:
-
-| | Approved | Recorded after restart |
-|---|---|---|
-| Before the fix | 20 | 0 |
-| After the fix | 20 | 20 |
+**One rule everywhere:** the engine controls the money. Finding a problem never changes the books. A person decides, and any correction is a new ledger entry.
 
 ## How one payment works
 
-1. **Tap.** Someone pays $50 at a cafe.
-2. **Check.** Is the card active? Is it within its limits? Does the company have $50?
-3. **Hold.** If yes, $50 is set aside so nothing else can spend it.
-4. **Charge.** Later, the cafe takes the money. If it cancels, the $50 goes back.
-5. **Compare.** The network's list is checked against our books.
+**Tap → Check → Hold → Charge → Reconcile**
 
-Every movement is recorded twice, out of one account and into another. The database rejects anything that doesn't balance.
+Someone pays $50 at a cafe. The engine checks the card, its limits and the company's balance, then sets $50 aside. Later the cafe takes the money. Finally, the charge is compared with the network's records.
 
-## When things go wrong
+## What happens when things go wrong
 
 | Problem | Result |
 |---|---|
-| The same payment is sent twice | Same answer, money held once |
-| An old payment ID is used for a different payment | Refused, with an alert |
+| Same payment sent twice | Same answer, money held once |
+| Old payment ID used for a different payment | Refused, with an alert |
 | Two cards spend the last of the money at once | Only one gets through |
-| The server crashes during an outage | Approved payments are still recorded |
+| Server crashes during an outage | Approved payments are still recorded |
 
-And when the network's list doesn't match our books ([more](docs/reconciliation.md)):
+Crash test: 20 payments were approved during an outage, then the server was force-killed. Before the fix, 0 were recorded after restart. After it, all 20 were.
 
-| Problem | Reported as |
+## What reconciliation finds
+
+| Case | Meaning |
 |---|---|
-| We approved a payment, the network never charged it | Missing clearing |
-| The network charges something we never approved | Unmatched presentment |
-| The network sends the same charge twice | Duplicate presentment |
-| We approved $100, the network charges $120 | Amount mismatch |
-| A payment was cancelled, then charged anyway | Reversal/clearing conflict |
+| Missing clearing | Approved, but the network never sent a charge for it |
+| Unmatched presentment | Charged, but never approved |
+| Duplicate presentment | The network sent the same charge twice |
+| Amount mismatch | Approved $100, charged $120 |
+| Reversal/clearing conflict | Cancelled, but still charged |
 
-Nothing is changed automatically. Fixing the books adds a new entry, and the old ones stay.
+More: [how reconciliation works](docs/reconciliation.md).
+
+## AI investigator (planned)
+
+A LangGraph agent will read a mismatch's history through read-only tools, cite the records it used, and recommend a next step. It will have no way to move money or close a case. It will be scored on 30 to 50 cases with known answers, including ones that try to trick it.
 
 ## Run it
 
@@ -58,8 +56,6 @@ make dashboard   # the dashboard, at localhost:5173
 make test        # all the tests
 ```
 
-## What it isn't
+## Limits
 
-The card network is simulated, and there are no logins yet. This is a learning project, not a real bank system.
-
-More detail is in [docs](docs/).
+The card network is simulated, and there are no logins yet. This is a portfolio project, not a real bank system. More detail is in [docs](docs/).
