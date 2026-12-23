@@ -13,7 +13,10 @@ start timer
 
 # Fast path for duplicate swipes (no lock needed)
 existing = SELECT * FROM authorizations WHERE network_auth_id = $id
-if existing: return existing decision            # same answer, no new hold
+if existing:
+  if card, amount, currency or merchant differ:  # not a retry: the id was reused
+    save alert, return 409 network_id_reused
+  return existing decision                       # same answer, no new hold
 
 BEGIN
   card = SELECT cards.*, card_controls.*
@@ -24,7 +27,7 @@ BEGIN
 
   # Re-check after the lock: the twin of this swipe may have just finished
   existing = SELECT ... WHERE network_auth_id = $id
-  if existing: ROLLBACK, return existing decision
+  if existing: ROLLBACK, then same comparison as above
 
   rules = []                                     # saved to rules_evaluated
   check card.status == active        else decline card_frozen / card_closed

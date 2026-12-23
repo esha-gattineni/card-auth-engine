@@ -12,6 +12,8 @@ That creates three hard problems:
 2. **The money must still add up.** If the company only had $40 and the network approved $100, someone has to cover the $60. That's the issuer's risk ("exposure").
 3. **Catching up must be safe.** Advices can arrive twice, or arrive while new swipes are already flowing again.
 
+An advice whose payment ID already belongs to a *different* payment can't be recorded. It counts as `failed` in the report and raises an `advice_not_recorded` alert, because the merchant already has the network's answer and a person has to sort it out.
+
 ## How this project does it
 
 | Step | What happens | Where |

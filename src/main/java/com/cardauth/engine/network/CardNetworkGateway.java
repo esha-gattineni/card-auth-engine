@@ -7,6 +7,7 @@ import com.cardauth.engine.authorization.AuthorizationService;
 import com.cardauth.engine.authorization.DeclineReason;
 import com.cardauth.engine.authorization.EngineAvailability;
 import com.cardauth.engine.authorization.EngineAvailability.EngineOfflineException;
+import com.cardauth.engine.authorization.ReusedPaymentIds;
 import com.cardauth.engine.authorization.StandInAdvice;
 import com.cardauth.engine.events.LiveEvents;
 import com.cardauth.engine.events.SwipeEvent;
@@ -69,15 +70,17 @@ public class CardNetworkGateway {
     private final EngineAvailability availability;
     private final LiveEvents events;
     private final JdbcClient jdbc;
+    private final ReusedPaymentIds reusedIds;
     private final Map<String, Queued> queue = new LinkedHashMap<>();
     private volatile Reconciliation lastReconciliation;
 
     public CardNetworkGateway(AuthorizationService engine, EngineAvailability availability,
-                              LiveEvents events, JdbcClient jdbc) {
+                              LiveEvents events, JdbcClient jdbc, ReusedPaymentIds reusedIds) {
         this.engine = engine;
         this.availability = availability;
         this.events = events;
         this.jdbc = jdbc;
+        this.reusedIds = reusedIds;
     }
 
     // ---- sending swipes ---------------------------------------------------
@@ -108,10 +111,12 @@ public class CardNetworkGateway {
                         card.get(), OffsetDateTime.now());
                 queue.put(request.networkAuthId(), queued);
             } else {
-                queued = existing; // the same swipe sent again: same answer
+                queued = existing; // sent again: same answer, if it's really the same swipe
             }
         }
-        if (isNew) {
+        if (!isNew) {
+            reusedIds.requireSamePayment(queued.advice().request(), request, ReusedPaymentIds.Refused.PAYMENT);
+        } else {
             publishStandIn(queued, millisSince(started));
             publishStatus();
         }

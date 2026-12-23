@@ -49,6 +49,7 @@ Tighten a card's rules, backtest the draft against the last 30 days to see which
 | Two swipes spending the same last $40 | Row locks on the card and the company's account. Tested: 10 simultaneous $30 swipes on $40, exactly one approved |
 | Deadlocks between swipes, charges and refunds | One fixed lock order everywhere. Tested: 80 concurrent operations on one company, zero deadlocks |
 | The network sends the same message twice | Unique network ids; a repeat returns the original answer. Tested with both arriving at the same instant |
+| A payment ID comes back with a different card, amount or merchant | Refused with `409`, never given the old approval, and an alert is raised. Tested with both arriving at the same instant |
 | A client retrying a top-up | `Idempotency-Key` header: same key, same response, money moved once |
 | Explaining a decline | Every rule that ran is stored with the decision and shown on the receipt |
 | Letting an AI agent spend money safely | The AI only judges intent, outside any lock, and fails closed; budget, merchant, limits and funds are still checked by plain rules; the mandate's hash is stored on every charge |

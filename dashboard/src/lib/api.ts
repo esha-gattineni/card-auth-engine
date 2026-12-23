@@ -126,14 +126,15 @@ export interface ShadowReport {
 
 export interface RiskAlert {
   id: string
-  kind: 'card_testing_card' | 'card_testing_merchant'
+  kind: 'card_testing_card' | 'card_testing_merchant' | 'payment_id_reused'
   card_id?: string
   card_last4?: string
   cardholder_name?: string
   company_id?: string
   merchant_name?: string
   detail: string
-  action: 'card_frozen' | 'merchant_blocked'
+  action: 'card_frozen' | 'merchant_blocked' | 'payment_refused' | 'advice_not_recorded'
+  network_auth_id?: string
   created_at: string
 }
 

@@ -2,8 +2,21 @@ import { useEffect, useState } from 'react'
 import { api, type AttackResult, type RiskAlert } from '../lib/api'
 import { clock } from '../lib/format'
 
+function alertTitle(a: RiskAlert): string {
+  switch (a.action) {
+    case 'card_frozen':
+      return `Card ${a.card_last4 ?? ''} frozen`
+    case 'merchant_blocked':
+      return `${a.merchant_name} blocked`
+    case 'payment_refused':
+      return 'Reused payment ID refused'
+    case 'advice_not_recorded':
+      return 'Reused payment ID needs review'
+  }
+}
+
 /**
- * Card-testing alerts. The engine watches for bursts of tiny swipes: on one card it freezes the
+ * Card-testing alerts, plus payment IDs that came back with a different payment. The engine watches for bursts of tiny swipes: on one card it freezes the
  * card, across many cards at one merchant it blocks tiny swipes there for a while.
  */
 export function RiskPanel({ version, refresh }: { version: number; refresh: () => void }) {
@@ -56,10 +69,11 @@ export function RiskPanel({ version, refresh }: { version: number; refresh: () =
         {alerts.slice(0, 6).map((a) => (
           <li key={a.id} className="rounded-md bg-paper p-2.5">
             <p className="flex justify-between gap-2 font-semibold">
-              <span>{a.action === 'card_frozen' ? `Card ${a.card_last4 ?? ''} frozen` : `${a.merchant_name} blocked`}</span>
+              <span>{alertTitle(a)}</span>
               <span className="font-normal text-ink-soft tabular-nums">{clock(a.created_at)}</span>
             </p>
             <p className="text-ink-soft">{a.detail}</p>
+            {a.network_auth_id && <p className="break-all text-ink-soft">Payment ID: {a.network_auth_id}</p>}
           </li>
         ))}
       </ul>

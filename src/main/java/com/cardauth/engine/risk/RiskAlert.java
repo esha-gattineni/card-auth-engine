@@ -6,8 +6,9 @@ import java.util.UUID;
 /** Something the risk rules noticed, and what the engine did about it. */
 public record RiskAlert(UUID id, String kind, UUID cardId, String cardLast4, String cardholderName,
                         UUID companyId, String merchantName, String detail, String action,
-                        OffsetDateTime createdAt) {
+                        OffsetDateTime createdAt, String networkAuthId) {
 
     public static final String CARD = "card_testing_card";
     public static final String MERCHANT = "card_testing_merchant";
+    public static final String REUSED_ID = "payment_id_reused";
 }
