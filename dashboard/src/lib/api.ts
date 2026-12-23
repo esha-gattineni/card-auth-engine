@@ -71,35 +71,6 @@ export interface ControlsVersion {
   created_at: string
 }
 
-export interface BacktestChange {
-  authorization_id: string
-  at: string
-  merchant_name: string
-  mcc: string
-  amount_minor: number
-  was_approved: boolean
-  was_decline_reason?: DeclineReason
-  now_approved: boolean
-  now_decline_reason?: DeclineReason
-  detail?: string
-}
-
-export interface BacktestReport {
-  from: string
-  to: string
-  swipes: number
-  current: { approved: number; approved_minor: number; declined: number }
-  draft: { approved: number; approved_minor: number; declined: number }
-  newly_declined: number
-  newly_declined_minor: number
-  newly_approved: number
-  newly_approved_minor: number
-  draft_declines_by_reason: Partial<Record<DeclineReason, number>>
-  changes: BacktestChange[]
-  changes_truncated: boolean
-  assumptions: string[]
-}
-
 export interface ShadowChange {
   authorization_id: string
   at: string
@@ -146,25 +117,6 @@ export interface AttackResult {
   cards_frozen: number
 }
 
-export interface AgentApproval {
-  id: string
-  card_id: string
-  status: 'pending' | 'approving' | 'approved' | 'declined' | 'expired'
-  agent_name: string
-  merchant_name: string
-  mcc: string
-  amount_minor: number
-  description: string
-  verdict: string
-  reason?: string
-  decided_by?: string
-  authorization_id?: string
-  expires_at: string
-  created_at: string
-  swipe_approved?: boolean
-  swipe_decline_reason?: DeclineReason
-}
-
 export interface RuleCheck {
   rule: string
   passed: boolean
@@ -200,7 +152,6 @@ export interface AuthorizationView {
   shadow_version?: number
   shadow_approved?: boolean
   shadow_decline_reason?: DeclineReason
-  mandate_hash?: string
 }
 
 /** Pushed over /events for every decision and every change after it. */
@@ -344,79 +295,6 @@ export interface TapResult {
   decision_ms?: number
 }
 
-/** Which model the copilot's router picked, why, and what the call cost. */
-export interface CopilotMeta {
-  model_used: 'gpt-4' | 'claude'
-  fallback_used?: boolean
-  routing: { model_selected: string; complexity_score: number; reason: string }
-  usage: { cost_usd?: number; latency_ms: number }
-}
-
-export interface RuleDraft extends CopilotMeta {
-  controls: CardControls
-  summary: string
-  unsupported: string[]
-  assumptions: string[]
-}
-
-export interface Explanation extends CopilotMeta {
-  headline: string
-  explanation: string
-  next_steps: string[]
-}
-
-export interface AgentMandate {
-  card_id: string
-  agent_name: string
-  purpose: string
-  budget_minor?: number
-  allowed_merchants?: string[]
-  expires_at?: string
-  single_use: boolean
-  require_intent_check: boolean
-  approval_above_minor?: number
-  max_purchases_per_hour?: number
-  mandate_hash: string
-  created_at: string
-}
-
-export interface AgentCard {
-  card: Card
-  mandate: AgentMandate
-  spent_minor: number
-  remaining_budget_minor?: number
-}
-
-export interface NewAgentCard {
-  company_id: string
-  agent_name: string
-  purpose: string
-  budget_minor?: number
-  max_amount_minor?: number
-  allowed_merchants?: string[]
-  allowed_mccs?: string[]
-  expires_in_hours?: number
-  single_use?: boolean
-  require_intent_check?: boolean
-  approval_above_minor?: number
-  max_purchases_per_hour?: number
-}
-
-export type IntentVerdict = 'consistent' | 'inconsistent' | 'unclear' | 'unavailable' | 'not_required'
-
-export interface AgentPurchaseResult {
-  approved: boolean
-  decline_reason?: DeclineReason
-  authorization_id?: string
-  available_after_minor?: number
-  intent_verdict: IntentVerdict
-  intent_reason?: string
-  model_used?: string
-  mandate_hash: string
-  status: 'approved' | 'declined' | 'pending_approval'
-  approval_id?: string
-}
-
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message)
@@ -465,24 +343,6 @@ export const api = {
   terminalAddress: () => request<{ addresses: string[] }>('/terminal/address'),
   tap: (cardId: string, cents: number, merchant: { name: string; mcc: string }) =>
     send<TapResult>('POST', '/terminal/payments', { card_id: cardId, amount_minor: cents, merchant }),
-  copilot: () => request<{ enabled: boolean }>('/copilot'),
-  draftControls: (cardId: string, text: string) => send<RuleDraft>('POST', `/cards/${cardId}/controls/draft`, { text }),
-  explain: (authorizationId: string, audience: 'cardholder' | 'admin' = 'admin') =>
-    send<Explanation>('POST', `/authorizations/${authorizationId}/explanation`, { audience }),
-  agentCards: (companyId: string) => request<AgentCard[]>(`/companies/${companyId}/agent-cards`),
-  createAgentCard: (body: NewAgentCard) => send<AgentCard>('POST', '/agent-cards', body),
-  agentPurchase: (cardId: string, merchant: { name: string; mcc: string }, cents: number, description: string) =>
-    send<AgentPurchaseResult>('POST', `/agent-cards/${cardId}/purchases`, {
-      merchant: { ...merchant, country: 'US' },
-      amount_minor: cents,
-      description,
-    }),
-  agentApprovals: (companyId: string, status = 'pending') =>
-    request<AgentApproval[]>(`/companies/${companyId}/agent-approvals?status=${status}`),
-  approveAgentPurchase: (id: string) => send<AgentPurchaseResult>('POST', `/agent-approvals/${id}/approve`, { by: 'Dashboard admin' }),
-  declineAgentPurchase: (id: string) => send<AgentApproval>('POST', `/agent-approvals/${id}/decline`, { by: 'Dashboard admin' }),
-  backtest: (cardId: string, controls: CardControls, days = 30) =>
-    send<BacktestReport>('POST', `/cards/${cardId}/backtest`, { controls, days }),
   startShadow: (cardId: string, controls: CardControls) => send<Card>('PUT', `/cards/${cardId}/shadow-controls`, controls),
   stopShadow: (cardId: string) => send<Card>('DELETE', `/cards/${cardId}/shadow-controls`),
   promoteShadow: (cardId: string) => send<Card>('POST', `/cards/${cardId}/shadow-controls/promote`),
@@ -500,7 +360,6 @@ export type LiveMessage =
   | { type: 'engine'; event: EngineStatus }
   | { type: 'reconciliation'; event: Reconciliation }
   | { type: 'risk_alert'; event: RiskAlert }
-  | { type: 'agent_approval'; event: AgentApproval }
 
 const SWIPE_KINDS: SwipeEvent['kind'][] = [
   'authorization', 'duplicate', 'capture', 'reversal', 'refund', 'expiry', 'stand_in', 'advice',
@@ -519,6 +378,5 @@ export function subscribe(onMessage: (m: LiveMessage) => void, onConnection: (co
   source.addEventListener('engine', (msg) => onMessage({ type: 'engine', event: parse(msg) }))
   source.addEventListener('reconciliation', (msg) => onMessage({ type: 'reconciliation', event: parse(msg) }))
   source.addEventListener('risk_alert', (msg) => onMessage({ type: 'risk_alert', event: parse(msg) }))
-  source.addEventListener('agent_approval', (msg) => onMessage({ type: 'agent_approval', event: parse(msg) }))
   return () => source.close()
 }

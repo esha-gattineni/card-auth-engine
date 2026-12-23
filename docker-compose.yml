@@ -17,15 +17,5 @@ services:
       timeout: 3s
       retries: 10
 
-  # The AI copilot: the LLM orchestration router, cloned next to this repo.
-  # Start it with `make copilot`, then run the API with COPILOT_URL=http://localhost:8000.
-  router:
-    profiles: ["copilot"]
-    build: ${ROUTER_DIR:-../llm-orchestration-router}
-    container_name: cardauth-copilot
-    env_file: ${ROUTER_DIR:-../llm-orchestration-router}/.env
-    ports:
-      - "8000:8000"
-
 volumes:
   pgdata:

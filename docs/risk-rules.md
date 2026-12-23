@@ -4,13 +4,13 @@ Three things risk teams at card issuers ask for, built on the same engine:
 
 1. **Velocity limits**: at most N swipes, or $X, in any rolling window.
 2. **Card-testing detection**: spot someone checking stolen card numbers with tiny purchases, and stop it.
-3. **Safe rule changes**: every change is a version, a draft can run in shadow on live traffic, and a backtest replays history before anything goes live.
+3. **Safe rule changes**: every change is a version, and a draft can run in shadow on live traffic before it goes live.
 
 ## Why these
 
 - Fraud and disputes are the largest or second-largest platform cost for 42% of US issuers ([PYMNTS, 2026](https://pymnts.com/cybersecurity/fraud-prevention/2026/fraud-and-disputes-rank-as-a-top-cost-for-42-of-issuers)).
 - Card testing (enumeration) is over $1B a year and 8.7% of global fraud, up from 6% in 2022; about 31% of attempts use $0 authorizations ([Visa](https://corporate.visa.com/en/sites/visa-perspectives/security-trust/what-does-enumeration-mean-fraud.html)).
-- Issuer platforms now sell rule tooling, not just rules: velocity over rolling windows, shadow mode, backtesting ([Lithic](https://docs.lithic.com/docs/about-authorization-intelligence)).
+- Issuer platforms now sell rule tooling, not just rules: velocity over rolling windows and shadow mode ([Lithic](https://docs.lithic.com/docs/about-authorization-intelligence)).
 
 ## 1. Velocity limits
 
@@ -25,7 +25,6 @@ Part of a card's rules (`velocity` in `PUT /cards/{id}/controls`), up to 5 per c
 
 - Counts **approved** swipes in the last `window_minutes` on this card. A declined swipe never uses up the limit, so a burst of declines can't lock out the cardholder.
 - The rule runs after the per-purchase and monthly limits and before the funds check, so a swipe that fails a cheaper rule never runs the window queries. One indexed query per window, under the card's row lock, so two simultaneous swipes can't both squeeze in.
-- Agent cards get one by default: **20 purchases an hour** (`max_purchases_per_hour`). It stops an agent stuck in a loop long before the budget runs out.
 - The demo's Leo card has "at most $1,000 in any 24 hours".
 
 ## 2. Card testing
@@ -54,17 +53,6 @@ A bad rule declines real people the moment it's saved. So:
 
 Every save of a card's rules is a numbered version in `card_control_versions` (append-only, like the ledger). Every authorization stores `controls_version`, so for any decision you can say exactly which rules made it. `POST /cards/{id}/controls/versions/{n}/rollback` puts an old version back, as a new version.
 
-### Backtest: "what if these rules had been live?"
-
-`POST /cards/{id}/backtest { "controls": {...}, "days": 30 }` replays the card's history against a draft and reports what would have changed. It changes nothing.
-
-The replay is stateful: a swipe the draft declines doesn't count towards later monthly or velocity totals, and one it approves does, exactly as if the draft had been live. History just before the window seeds those totals. What the draft can't change is kept:
-
-- Declines unrelated to the card's rules (frozen card, card testing, agent mandate, unsupported currency) stay declined.
-- A swipe declined for insufficient funds stays declined; every other swipe is assumed to have had the funds. The company's balance at the time depended on every card's swipes, not just this one.
-
-The logic is a pure function ([`Backtester`](../src/main/java/com/cardauth/engine/rules/Backtester.java)) over the same [`AuthorizationRules`](../src/main/java/com/cardauth/engine/authorization/AuthorizationRules.java) the live path uses, so a backtest can't drift from what the engine would really do.
-
 ### Shadow mode: "what would it do on today's traffic?"
 
 `PUT /cards/{id}/shadow-controls` starts a draft in shadow. On every live swipe the engine runs the draft too, in the same transaction, with the same inputs (shared lookups, so no extra queries for spend or velocity), and stores `shadow_approved` and `shadow_decline_reason` on the authorization. The live rules still decide.
@@ -73,4 +61,4 @@ The logic is a pure function ([`Backtester`](../src/main/java/com/cardauth/engin
 
 This reuses the idea behind [stand-in reconciliation](stand-in.md): run the engine's rules on a swipe that was decided some other way, and record whether they agree.
 
-**Try it:** select a card, click **Edit rules**, lower a limit, and click **Backtest 30 days**. Then **Run in shadow**, swipe a few times, and watch the shadow box count disagreements. Open a receipt to see "Shadow draft v5 would have declined". Click **Make it live** when you're happy.
+**Try it:** select a card, click **Edit rules**, lower a limit, and click **Run in shadow**. Swipe a few times, and watch the shadow box count disagreements. Open a receipt to see "Shadow draft v5 would have declined". Click **Make it live** when you're happy.

@@ -4,7 +4,7 @@ package com.cardauth.engine.card;
  * At most {@code maxCount} approved swipes, and at most {@code maxAmountMinor} cents, in any
  * rolling window of {@code windowMinutes}. Either limit can be left out, not both.
  *
- * <p>Examples: 5 swipes in 10 minutes (card testing and runaway agents), $1,000 a day.
+ * <p>Examples: 5 swipes in 10 minutes (card testing), $1,000 a day.
  */
 public record VelocityLimit(int windowMinutes, Integer maxCount, Long maxAmountMinor) {
 

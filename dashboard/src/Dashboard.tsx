@@ -47,7 +47,6 @@ export default function Dashboard() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [help, setHelp] = useState(false)
   const [riskVersion, setRiskVersion] = useState(0)
-  const [approvalVersion, setApprovalVersion] = useState(0)
   const [stress, setStress] = useState<{ running: boolean; result: StressResult | null; error: string | null }>({
     running: false,
     result: null,
@@ -105,7 +104,6 @@ export default function Dashboard() {
   const onBatch = useCallback((messages: LiveMessage[]) => {
     flow.current?.push(messages)
     if (messages.some((m) => m.type === 'risk_alert')) setRiskVersion((v) => v + 1)
-    if (messages.some((m) => m.type === 'agent_approval')) setApprovalVersion((v) => v + 1)
     if (soundRef.current) {
       const decided = messages.filter(
         (m) => m.type === 'swipe' && (m.event.kind === 'authorization' || m.event.kind === 'stand_in'),
@@ -240,7 +238,6 @@ export default function Dashboard() {
           cardId={cardId}
           onCard={setCardId}
           refresh={refresh}
-          approvalVersion={approvalVersion}
         />
         <div className="min-w-0">
           {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}

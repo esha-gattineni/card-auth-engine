@@ -71,13 +71,12 @@ Replaces all of the card's rules. Leave a field out (or send `null`) for "no rul
 
 Every save is a new numbered version of the card's rules. The card shows `controls_version`, and every authorization is stamped with the version that decided it. See [risk-rules.md](risk-rules.md).
 
-## Rule versions, shadow mode and backtests
+## Rule versions and shadow mode
 
 | Endpoint | What it does |
 |---|---|
 | `GET /cards/{id}/controls/versions` | Every version of the card's rules, newest first: `version`, `kind` (`live` or `shadow`), `controls`, `note`, `created_at`. Append-only |
 | `POST /cards/{id}/controls/versions/{version}/rollback` | Puts an earlier version's rules back, as a new version |
-| `POST /cards/{id}/backtest` `{ "controls": {...}, "days": 30 }` | Replays the card's last `days` (1 to 90) of engine-decided swipes against draft `controls`. **Changes nothing.** Returns `swipes`, `current` and `draft` totals, `newly_declined(_minor)`, `newly_approved(_minor)`, `draft_declines_by_reason`, up to 100 `changes`, and the `assumptions` the replay makes |
 | `PUT /cards/{id}/shadow-controls` (body: controls) | Starts shadow mode: the draft is checked on every live swipe and its answer stored, but it decides nothing. Replaces any running draft. The card shows `shadow: { controls, version, started_at }` |
 | `GET /cards/{id}/shadow-report` | Since the draft started: `swipes`, `agreed`, `would_decline(_minor)` (sales it would have lost), `would_approve(_minor)` (risk it would have let in), `draft_declines_by_reason`, the 50 newest `changes`. `404 no_shadow_rules` if none is running |
 | `POST /cards/{id}/shadow-controls/promote` | Makes the draft live, as a new version. `409 no_shadow_rules` if none is running |
@@ -118,7 +117,7 @@ Alerts are also pushed on `/events` as `risk_alert`. An alert of kind `payment_i
 ```
 Sending the same payment again (same `network_auth_id`, card, amount, currency and merchant) returns exactly the same body and places no second hold. The same `network_auth_id` with anything else changed is `409 network_id_reused`: nothing is approved and an alert is raised. An unknown card is `404 card_not_found`.
 
-Decline reasons, in the order they're checked: `card_frozen`, `card_closed`, `currency_not_supported`, `suspected_card_testing`, `outside_agent_mandate` (agent cards: mandate, AI check, approval), `merchant_category_blocked`, `over_transaction_limit`, `over_monthly_limit`, `velocity_limit`, `outside_agent_mandate` (agent budget), `insufficient_funds`.
+Decline reasons, in the order they're checked: `card_frozen`, `card_closed`, `currency_not_supported`, `suspected_card_testing`, `merchant_category_blocked`, `over_transaction_limit`, `over_monthly_limit`, `velocity_limit`, `insufficient_funds`.
 
 ### `POST /network/authorizations/{id}/captures`
 ```json
@@ -205,28 +204,3 @@ For the money-flow map: `{ "funding_source_minor", "companies_available_minor", 
 
 ### `GET /actuator/health`
 → `200` `{ "status": "UP" }` (includes a database check)
-
-## AI copilot and agent cards
-
-All of these need the copilot to be configured (see [ai-copilot.md](ai-copilot.md)). Without it, the copilot endpoints return `503 copilot_disabled` and agent purchases that need an AI check are declined.
-
-Every copilot answer also carries `model_used`, `fallback_used`, `routing` (`model_selected`, `complexity_score`, `reason`) and `usage` (`cost_usd`, `latency_ms`). Errors: `503 copilot_unavailable` (no model, or unreachable), `504 copilot_timeout`, `502 copilot_failed` (the model's answer was invalid, for example a draft the engine's `CardControls` rejects).
-
-| Endpoint | What it does |
-|---|---|
-| `GET /copilot` | `{ "enabled": true }` when `COPILOT_URL` is set |
-| `POST /cards/{id}/controls/draft` `{ "text" }` | A controls draft from plain English. **Not saved.** Returns `controls`, `summary`, `unsupported` (what the engine can't enforce), `assumptions` |
-| `POST /authorizations/{id}/explanation` `{ "audience": "cardholder" \| "admin" }` | `headline`, `explanation`, `next_steps`, from the rules the engine checked |
-| `POST /agent-cards` | Issue an agent card. Body: `company_id`, `agent_name`, `purpose`, and optional `budget_minor`, `max_amount_minor`, `allowed_merchants`, `allowed_mccs`, `expires_in_hours` (max 2160), `single_use`, `require_intent_check` (default true), `approval_above_minor` (purchases above it wait for a person), `max_purchases_per_hour` (default 20, max 1000). Returns `{ "card": {...}, "mandate": { ..., "mandate_hash" }, "spent_minor", "remaining_budget_minor" }` |
-| `GET /agent-cards/{id}` | The card, its mandate, what it has spent and how much budget is left |
-| `GET /companies/{id}/agent-cards` | A company's agent cards |
-| `POST /agent-cards/{id}/purchases` `{ "merchant": { "name", "mcc", "country" }, "amount_minor", "description" }` | The agent pays. Returns `approved`, `decline_reason`, `authorization_id`, `intent_verdict` (`consistent`, `inconsistent`, `unclear`, `unavailable`, `not_required`), `intent_reason`, `model_used`, `mandate_hash` |
-| `GET /agent-cards/{id}/intents` | Every purchase the agent tried, newest first, with the verdict and the authorization it led to |
-| `GET /companies/{id}/agent-approvals?status=pending` | Purchases waiting for a person (or any `status`: `pending`, `approving`, `approved`, `declined`, `expired`) |
-| `GET /agent-approvals/{id}` | One approval, and once swiped, `authorization_id`, `swipe_approved`, `swipe_decline_reason` |
-| `POST /agent-approvals/{id}/approve` `{ "by": "Esha" }` | Approves and swipes it now, through every rule. Returns the same body as a purchase. `409 approval_not_pending` if already decided or expired (after 24 hours) |
-| `POST /agent-approvals/{id}/decline` `{ "by": "Esha" }` | Declines it. Nothing is swiped |
-
-A purchase over `approval_above_minor` returns `"status": "pending_approval"` and an `approval_id` instead of a decision, unless the AI check already said no, in which case it's declined straight away. Every purchase result has `status`: `approved`, `declined` or `pending_approval`. Approvals are pushed on `/events` as `agent_approval`.
-
-A new decline reason, `outside_agent_mandate`, covers every agent rule: expired mandate, single use already spent, merchant not allowed, no or negative AI verdict, and total budget. The receipt's `rules_evaluated` says which one (`agent_mandate_active`, `agent_single_use`, `agent_merchant_allowed`, `agent_intent`, `agent_human_approval`, `agent_budget`).

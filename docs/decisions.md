@@ -75,11 +75,8 @@ A tester doesn't care about the card's categories, so the check runs right after
 **24. Every rules change is a version, and every decision is stamped with one.**
 Same reasoning as the append-only ledger: you should be able to answer "which rules made this decision?" for any swipe, forever. Versions are append-only by trigger; rollback is a new version.
 
-**25. Shadow and backtest use the same rules function as the live path.**
-`AuthorizationRules.evaluate` is pure, so the shadow draft runs in the live transaction with the same inputs, and the backtest replays history through it with simulated totals. Neither can drift from what the engine would really decide. The shadow draft reads the balance without a lock, so it never adds contention.
-
-**26. A person's approval of an agent purchase is a rule check, not an override.**
-The approval is passed into the same authorization path and shows up on the receipt. Budget, funds and expiry are checked again at that moment. A conditional update claims the approval, so it can be swiped only once.
+**25. Shadow mode uses the same rules function as the live path.**
+`AuthorizationRules.evaluate` is pure, so the shadow draft runs in the live transaction with the same inputs. It can't drift from what the engine would really decide. The shadow draft reads the balance without a lock, so it never adds contention.
 
 ## Known simplifications (say these out loud in interviews)
 - No authentication. Every endpoint is open, including the simulator, because this is a public demo. A real issuer would authenticate the network with mutual TLS and the dashboard with user logins.
@@ -89,4 +86,3 @@ The approval is passed into the same authorization path and shows up on the rece
 - A real issuer must pay a valid capture even if the company is out of money. Here the capture fails instead.
 - `card_spend_this_month` sums rows on every swipe. At large scale you'd keep a running total per card per month. Velocity windows work the same way.
 - Card-testing thresholds are global, not per company or per merchant category.
-- The backtest assumes every swipe that wasn't declined for insufficient funds had the money, because the company's balance at the time depended on other cards too.

@@ -4,7 +4,6 @@ import com.cardauth.engine.card.Card;
 import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardService;
 import com.cardauth.engine.card.ControlsVersion;
-import com.cardauth.engine.rules.Backtester.Report;
 import com.cardauth.engine.rules.RuleLabService.ShadowReport;
 import jakarta.validation.constraints.Size;
 import java.util.List;
@@ -18,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Rule versions, shadow mode and backtests. See docs/risk-rules.md. */
+/** Rule versions and shadow mode. See docs/risk-rules.md. */
 @RestController
 public class RuleLabController {
 
@@ -28,15 +27,6 @@ public class RuleLabController {
     public RuleLabController(CardService cards, RuleLabService lab) {
         this.cards = cards;
         this.lab = lab;
-    }
-
-    public record BacktestRequest(CardControls controls, Integer days) {
-    }
-
-    /** "If these rules had been live for the last N days, what would have changed?" Changes nothing. */
-    @PostMapping("/cards/{id}/backtest")
-    public Report backtest(@PathVariable UUID id, @RequestBody BacktestRequest request) {
-        return lab.backtest(id, request.controls(), request.days());
     }
 
     /** Runs a draft on every live swipe without letting it decide. Replaces any running draft. */

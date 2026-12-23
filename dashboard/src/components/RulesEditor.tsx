@@ -1,8 +1,6 @@
 import { useState } from 'react'
-import { api, type BacktestReport, type Card, type CardControls, type RuleDraft, type VelocityLimit } from '../lib/api'
-import { copilotCost, MCC_LABELS, mccLabel } from '../lib/format'
-import { useCopilot } from '../lib/useCopilot'
-import { BacktestView } from './RuleLab'
+import { api, type Card, type CardControls, type VelocityLimit } from '../lib/api'
+import { MCC_LABELS, mccLabel } from '../lib/format'
 
 type ChipState = 'any' | 'only' | 'never'
 
@@ -10,9 +8,10 @@ const NEXT: Record<ChipState, ChipState> = { any: 'only', only: 'never', never: 
 
 const toDollars = (cents?: number | null) => (cents === undefined || cents === null ? '' : String(cents / 100))
 
-/** Every category the editor shows: the common ones, plus any this card or a draft uses. */
-const chipKeys = (...controls: CardControls[]) =>
-  [...new Set([...Object.keys(MCC_LABELS), ...controls.flatMap((c) => [...(c.allowed_mccs ?? []), ...(c.blocked_mccs ?? [])])])]
+/** Every category the editor shows: the common ones, plus any this card uses. */
+const chipKeys = (c: CardControls) => [
+  ...new Set([...Object.keys(MCC_LABELS), ...(c.allowed_mccs ?? []), ...(c.blocked_mccs ?? [])]),
+]
 
 const chipsFor = (c: CardControls, keys: string[]): Record<string, ChipState> =>
   Object.fromEntries(
@@ -42,34 +41,9 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
   const [monthly, setMonthly] = useState(toDollars(c.monthly_limit_minor))
   const [hourCount, setHourCount] = useState(perHour(c)?.toString() ?? '')
   const [dayAmount, setDayAmount] = useState(toDollars(perDay(c)))
-  const [backtest, setBacktest] = useState<BacktestReport | null>(null)
-  const [testing, setTesting] = useState(false)
   const [chips, setChips] = useState<Record<string, ChipState>>(() => chipsFor(c, chipKeys(c)))
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const copilot = useCopilot()
-  const [policy, setPolicy] = useState('')
-  const [drafting, setDrafting] = useState(false)
-  const [draft, setDraft] = useState<RuleDraft | null>(null)
-
-  /** Ask the AI copilot to turn the sentence into rules, and load them into the form for review. */
-  async function draftFromWords() {
-    if (policy.trim().length < 3) return
-    setDrafting(true)
-    setError(null)
-    try {
-      const d = await api.draftControls(card.id, policy)
-      setDraft(d)
-      setPerTxn(toDollars(d.controls.per_txn_limit_minor))
-      setMonthly(toDollars(d.controls.monthly_limit_minor))
-      setChips(chipsFor(d.controls, chipKeys(c, d.controls)))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The AI copilot could not draft rules')
-    } finally {
-      setDrafting(false)
-    }
-  }
-
   /** The form as card rules, or null (with an error shown) if a field is invalid. */
   function formControls(): CardControls | null {
     const perTxnCents = toCents(perTxn)
@@ -124,59 +98,8 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
     await act((controls) => api.setControls(card.id, controls), 'Couldn’t save the rules')
   }
 
-  async function runBacktest() {
-    const controls = formControls()
-    if (!controls) return
-    setTesting(true)
-    setError(null)
-    try {
-      setBacktest(await api.backtest(card.id, controls, 30))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The backtest failed')
-    } finally {
-      setTesting(false)
-    }
-  }
-
   return (
     <form onSubmit={save} className="space-y-4 rounded-lg bg-paper p-4 text-sm">
-      {copilot && (
-        <div>
-          <label className="block">
-            <span className="text-ink-soft">Describe the rules in words</span>
-            <textarea
-              value={policy}
-              onChange={(e) => setPolicy(e.target.value)}
-              rows={2}
-              maxLength={2000}
-              placeholder="Up to $300 a month on software, no single purchase over $100"
-              className="mt-1 w-full rounded-md border border-rule bg-white px-2.5 py-1.5"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={draftFromWords}
-            disabled={drafting || policy.trim().length < 3}
-            className="mt-1.5 rounded-md border border-rule bg-white px-2.5 py-1 text-xs font-semibold hover:bg-desk disabled:opacity-60"
-          >
-            {drafting ? 'Drafting…' : 'Draft rules with AI'}
-          </button>
-          {draft && (
-            <div className="mt-2 rounded-md bg-desk/50 p-2.5 text-[13px]">
-              <p>
-                <span className="font-semibold">Draft loaded below. Check it, then save.</span> {draft.summary}
-              </p>
-              {draft.unsupported.length > 0 && (
-                <p className="mt-1 text-held">Not enforced by this engine: {draft.unsupported.join('; ')}</p>
-              )}
-              {draft.assumptions.length > 0 && <p className="mt-1 text-ink-soft">Assumed: {draft.assumptions.join('; ')}</p>}
-              <p className="mt-1 text-[11px] text-ink-soft" title={draft.routing.reason}>
-                AI copilot: {copilotCost(draft)}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
       <div className="grid grid-cols-2 gap-3">
         <label className="block">
           <span className="text-ink-soft">Per purchase ($)</span>
@@ -252,19 +175,9 @@ export function RulesEditor({ card, onSaved, onCancel }: { card: Card; onSaved: 
           {error}
         </p>
       )}
-      {backtest && <BacktestView report={backtest} onClose={() => setBacktest(null)} />}
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={saving} className="rounded-md bg-ink px-3 py-2 font-semibold text-paper disabled:opacity-60">
           {saving ? 'Saving…' : 'Save rules'}
-        </button>
-        <button
-          type="button"
-          onClick={runBacktest}
-          disabled={testing}
-          title="Replay this card's last 30 days against these rules. Changes nothing."
-          className="rounded-md border border-rule bg-white px-3 py-2 font-semibold hover:bg-desk disabled:opacity-60"
-        >
-          {testing ? 'Replaying…' : 'Backtest 30 days'}
         </button>
         <button
           type="button"

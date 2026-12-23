@@ -4,10 +4,8 @@ import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardStatus;
 import com.cardauth.engine.card.VelocityLimit;
 import com.cardauth.engine.money.Money;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -32,59 +30,6 @@ public final class AuthorizationRules {
 
         public Swipe(long amountMinor, String currency, String mcc) {
             this(amountMinor, currency, mcc, null);
-        }
-    }
-
-    /**
-     * What a human allowed an AI agent to do with its card. Per-purchase and category limits
-     * live in the card's normal controls; these are the agent-only rules.
-     *
-     * @param budgetMinor       total the agent may ever spend on this card, or null
-     * @param allowedMerchants  merchant names (case-insensitive), or null for any
-     * @param expiresAt         after this the card declines, or null
-     * @param singleUse         declines after the first approved purchase
-     * @param requireIntent     every swipe needs a "consistent" verdict from the copilot
-     * @param approvalAboveMinor purchases above this need a person's approval, or null
-     */
-    public record AgentMandate(Long budgetMinor, List<String> allowedMerchants, Instant expiresAt,
-                               boolean singleUse, boolean requireIntent, Long approvalAboveMinor) {
-
-        public AgentMandate {
-            allowedMerchants = allowedMerchants == null ? null : List.copyOf(allowedMerchants);
-        }
-
-        public AgentMandate(Long budgetMinor, List<String> allowedMerchants, Instant expiresAt,
-                            boolean singleUse, boolean requireIntent) {
-            this(budgetMinor, allowedMerchants, expiresAt, singleUse, requireIntent, null);
-        }
-
-        public boolean needsApproval(long amountMinor) {
-            return approvalAboveMinor != null && amountMinor > approvalAboveMinor;
-        }
-    }
-
-    /** The copilot's judgement of this purchase against the mandate's purpose. */
-    public record AgentIntent(String verdict, String reason) {
-
-        public boolean consistent() {
-            return "consistent".equals(verdict);
-        }
-    }
-
-    /**
-     * Everything the agent rules need. The two suppliers are only queried when a rule needs them.
-     *
-     * @param intent       null when the swipe didn't come through the agent purchase API
-     * @param approvedSoFar approved swipes on this card before this one
-     * @param spentSoFar    held plus captured on this card, all time
-     * @param approvedBy    who approved this purchase, when the mandate asked for a person's approval
-     */
-    public record AgentContext(AgentMandate mandate, AgentIntent intent, Instant now,
-                               LongSupplier approvedSoFar, LongSupplier spentSoFar, String approvedBy) {
-
-        public AgentContext(AgentMandate mandate, AgentIntent intent, Instant now,
-                            LongSupplier approvedSoFar, LongSupplier spentSoFar) {
-            this(mandate, intent, now, approvedSoFar, spentSoFar, null);
         }
     }
 
@@ -122,10 +67,9 @@ public final class AuthorizationRules {
      *
      * @param cardTesting returns null when the detector doesn't apply (for example, a large amount);
      *                    null itself turns the check off
-     * @param agent       the agent-mandate rules, or null for an ordinary card
      */
     public record Lookups(LongSupplier spentThisMonth, LongSupplier availableBalance, VelocityLookup velocity,
-                          Supplier<CardTestingVerdict> cardTesting, AgentContext agent) {
+                          Supplier<CardTestingVerdict> cardTesting) {
 
         public Lookups {
             velocity = velocity == null ? VelocityLookup.NONE : velocity;
@@ -151,23 +95,12 @@ public final class AuthorizationRules {
                                     Predicate<String> currencySupported,
                                     LongSupplier spentThisMonth,
                                     LongSupplier availableBalance) {
-        return evaluate(card, swipe, currencySupported, spentThisMonth, availableBalance, null);
-    }
-
-    /** Same as above, plus the agent-mandate rules when {@code agent} is not null. */
-    public static Decision evaluate(CardState card,
-                                    Swipe swipe,
-                                    Predicate<String> currencySupported,
-                                    LongSupplier spentThisMonth,
-                                    LongSupplier availableBalance,
-                                    AgentContext agent) {
         return evaluate(card, swipe, currencySupported,
-                new Lookups(spentThisMonth, availableBalance, VelocityLookup.NONE, null, agent));
+                new Lookups(spentThisMonth, availableBalance, VelocityLookup.NONE, null));
     }
 
     public static Decision evaluate(CardState card, Swipe swipe, Predicate<String> currencySupported,
                                     Lookups lookups) {
-        AgentContext agent = lookups.agent();
         List<RuleCheck> checks = new ArrayList<>();
         CardControls controls = card.controls() == null ? CardControls.NONE : card.controls();
         Money amount = Money.of(swipe.amountMinor(), currencyOrUsd(swipe.currency()));
@@ -196,14 +129,6 @@ public final class AuthorizationRules {
                     return decline(checks, "card_testing", DeclineReason.SUSPECTED_CARD_TESTING, testing.detail());
                 }
                 checks.add(pass("card_testing", testing.detail()));
-            }
-        }
-
-        // 2b. Agent mandate: expiry, single use, merchant, and the copilot's intent verdict
-        if (agent != null) {
-            Decision declined = checkMandate(agent, swipe, checks);
-            if (declined != null) {
-                return declined;
             }
         }
 
@@ -272,19 +197,6 @@ public final class AuthorizationRules {
             }
         }
 
-        // 6b. Agent's total budget
-        if (agent != null && agent.mandate().budgetMinor() != null) {
-            String currency = amount.currency().getCurrencyCode();
-            Money budget = Money.of(agent.mandate().budgetMinor(), currency);
-            Money spent = Money.of(agent.spentSoFar().getAsLong(), currency);
-            Money after = spent.plus(amount);
-            if (after.isGreaterThan(budget)) {
-                return decline(checks, "agent_budget", DeclineReason.OUTSIDE_AGENT_MANDATE,
-                        "Agent has spent " + spent + "; " + amount + " more would pass its " + budget + " budget");
-            }
-            checks.add(pass("agent_budget", "Agent spent " + after + " of its " + budget + " budget"));
-        }
-
         // 7. Money in the company's account (only now do we lock it)
         Money available = Money.of(lookups.availableBalance().getAsLong(), amount.currency().getCurrencyCode());
         if (amount.isGreaterThan(available)) {
@@ -294,61 +206,6 @@ public final class AuthorizationRules {
         checks.add(pass("sufficient_funds", "Company has " + available + " available"));
 
         return new Decision(true, null, checks);
-    }
-
-    private static Decision checkMandate(AgentContext agent, Swipe swipe, List<RuleCheck> checks) {
-        AgentMandate mandate = agent.mandate();
-        DeclineReason outside = DeclineReason.OUTSIDE_AGENT_MANDATE;
-        if (mandate.expiresAt() != null) {
-            if (!agent.now().isBefore(mandate.expiresAt())) {
-                return decline(checks, "agent_mandate_active", outside, "Agent mandate expired at " + mandate.expiresAt());
-            }
-            checks.add(pass("agent_mandate_active", "Agent mandate is valid until " + mandate.expiresAt()));
-        }
-        if (mandate.singleUse()) {
-            if (agent.approvedSoFar().getAsLong() > 0) {
-                return decline(checks, "agent_single_use", outside, "Single-use agent card was already used");
-            }
-            checks.add(pass("agent_single_use", "First purchase on this single-use agent card"));
-        }
-        if (mandate.allowedMerchants() != null) {
-            String name = swipe.merchantName() == null ? "" : normalize(swipe.merchantName());
-            boolean allowed = mandate.allowedMerchants().stream().anyMatch(m -> normalize(m).equals(name));
-            if (!allowed) {
-                return decline(checks, "agent_merchant_allowed", outside,
-                        swipe.merchantName() + " is not one of the agent's allowed merchants");
-            }
-            checks.add(pass("agent_merchant_allowed", swipe.merchantName() + " is an allowed merchant"));
-        }
-        if (mandate.requireIntent()) {
-            AgentIntent intent = agent.intent();
-            if (intent == null) {
-                return decline(checks, "agent_intent", outside,
-                        "No verified purchase intent: agent cards pay through the agent purchase API");
-            }
-            String reason = intent.reason() == null || intent.reason().isBlank() ? "" : ": " + intent.reason();
-            if (!intent.consistent()) {
-                return decline(checks, "agent_intent", outside, "Copilot judged the purchase " + intent.verdict() + reason);
-            }
-            checks.add(pass("agent_intent", "Copilot judged the purchase consistent with the mandate" + reason));
-        }
-        if (mandate.approvalAboveMinor() != null) {
-            String currency = currencyOrUsd(swipe.currency());
-            Money threshold = Money.of(mandate.approvalAboveMinor(), currency);
-            Money amount = Money.of(swipe.amountMinor(), currency);
-            if (mandate.needsApproval(swipe.amountMinor())) {
-                if (agent.approvedBy() == null) {
-                    return decline(checks, "agent_human_approval", outside,
-                            amount + " is over the " + threshold + " a person must approve, and nobody has");
-                }
-                checks.add(pass("agent_human_approval", "Approved by " + agent.approvedBy()
-                        + " (over the " + threshold + " approval threshold)"));
-            } else {
-                checks.add(pass("agent_human_approval", amount + " is within the " + threshold
-                        + " the agent may spend without asking"));
-            }
-        }
-        return null;
     }
 
     private static String describeUsage(VelocityLimit limit, Usage used, Money amount) {
@@ -362,10 +219,6 @@ public final class AuthorizationRules {
                     + Money.of(limit.maxAmountMinor(), currency));
         }
         return String.join(", ", parts) + " in the last " + limit.windowLabel() + " after this purchase";
-    }
-
-    private static String normalize(String merchant) {
-        return merchant.strip().toLowerCase(Locale.ROOT);
     }
 
     private static RuleCheck pass(String rule, String detail) {

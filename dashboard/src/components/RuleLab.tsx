@@ -1,67 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, type BacktestReport, type Card, type DeclineReason, type ShadowReport } from '../lib/api'
-import { DECLINE_LABELS, money } from '../lib/format'
-
-const reasonText = (r?: DeclineReason) => (r ? (DECLINE_LABELS[r] ?? r) : '')
-
-/** "If these rules had been live for 30 days": what a backtest found. */
-export function BacktestView({ report, onClose }: { report: BacktestReport; onClose: () => void }) {
-  const changed = report.newly_declined + report.newly_approved
-  return (
-    <div className="rounded-md bg-desk/50 p-3 text-[13px]" aria-live="polite">
-      <div className="flex items-baseline justify-between gap-2">
-        <p className="font-semibold">Backtest: last 30 days, {report.swipes} swipes</p>
-        <button type="button" onClick={onClose} className="text-xs text-ink-soft underline">
-          Close
-        </button>
-      </div>
-      {report.swipes === 0 ? (
-        <p className="mt-1 text-ink-soft">No swipes on this card yet to replay. Swipe it a few times first.</p>
-      ) : changed === 0 ? (
-        <p className="mt-1">These rules would have made exactly the same decisions.</p>
-      ) : (
-        <ul className="mt-1 space-y-0.5">
-          {report.newly_declined > 0 && (
-            <li className="text-decline">
-              Would have declined {report.newly_declined} swipes that went through ({money(report.newly_declined_minor)}).
-            </li>
-          )}
-          {report.newly_approved > 0 && (
-            <li className="text-held">
-              Would have let through {report.newly_approved} swipes that were declined ({money(report.newly_approved_minor)}).
-            </li>
-          )}
-          <li className="text-ink-soft">
-            Approved: {report.current.approved} now, {report.draft.approved} with these rules.
-          </li>
-        </ul>
-      )}
-      {report.changes.length > 0 && (
-        <ul className="mt-2 max-h-44 space-y-1 overflow-auto font-receipt text-[12px]">
-          {report.changes.slice(0, 12).map((c) => (
-            <li key={c.authorization_id}>
-              <span className="flex justify-between gap-2">
-                <span className="truncate">{c.merchant_name}</span>
-                <span className="tabular-nums">{money(c.amount_minor)}</span>
-              </span>
-              <span className={`block ${c.now_approved ? 'text-held' : 'text-decline'}`}>
-                {c.now_approved ? 'now approved' : reasonText(c.now_decline_reason)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <details className="mt-2 text-[11px] text-ink-soft">
-        <summary className="cursor-pointer">What the replay assumes</summary>
-        <ul className="mt-1 list-disc pl-4">
-          {report.assumptions.map((a) => (
-            <li key={a}>{a}</li>
-          ))}
-        </ul>
-      </details>
-    </div>
-  )
-}
+import { api, type Card, type ShadowReport } from '../lib/api'
+import { money } from '../lib/format'
 
 /** A draft running in shadow: how it compares with the live rules so far, with promote and stop. */
 export function ShadowStatus({ card, refresh }: { card: Card; refresh: () => void }) {
