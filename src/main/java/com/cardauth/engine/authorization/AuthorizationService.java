@@ -2,6 +2,7 @@ package com.cardauth.engine.authorization;
 
 import com.cardauth.engine.agent.AgentMandateRepository;
 import com.cardauth.engine.agent.AgentMandateRepository.StoredMandate;
+import com.cardauth.engine.authorization.AuthorizationRepository.Decided;
 import com.cardauth.engine.authorization.AuthorizationRepository.LockedCard;
 import com.cardauth.engine.authorization.AuthorizationRepository.NewAuthorization;
 import com.cardauth.engine.authorization.AuthorizationRepository.ShadowResult;
@@ -65,12 +66,14 @@ public class AuthorizationService {
     private final CardTestingDetector cardTesting;
     private final RiskAlertRepository alerts;
     private final CardRepository cards;
+    private final ReusedPaymentIds reusedIds;
 
     public AuthorizationService(AuthorizationRepository authorizations, LedgerService ledger,
                                 TransactionTemplate tx, AppProperties properties,
                                 LiveEvents events, ObjectMapper json, EngineAvailability availability,
                                 AgentMandateRepository mandates, CardTestingDetector cardTesting,
-                                RiskAlertRepository alerts, CardRepository cards) {
+                                RiskAlertRepository alerts, CardRepository cards,
+                                ReusedPaymentIds reusedIds) {
         this.authorizations = authorizations;
         this.ledger = ledger;
         this.tx = tx;
@@ -82,9 +85,11 @@ public class AuthorizationService {
         this.cardTesting = cardTesting;
         this.alerts = alerts;
         this.cards = cards;
+        this.reusedIds = reusedIds;
     }
 
-    private record Outcome(AuthorizationResponse response, boolean duplicate, LockedCard card) {
+    /** @param earlier set when this id was already decided; then nothing new was done */
+    private record Outcome(AuthorizationResponse response, Decided<AuthorizationResponse> earlier, LockedCard card) {
     }
 
     public AuthorizationResponse authorize(AuthorizationRequest request) {
@@ -107,10 +112,9 @@ public class AuthorizationService {
         long startNanos = System.nanoTime();
 
         // Fast path for a duplicate swipe: no locks needed, same answer as before
-        Optional<AuthorizationResponse> existing = authorizations.findResponse(request.networkAuthId());
+        Optional<Decided<AuthorizationResponse>> existing = authorizations.findResponse(request.networkAuthId());
         if (existing.isPresent()) {
-            publishDuplicate(request, existing.get());
-            return existing.get();
+            return repeatAnswer(request, existing.get());
         }
 
         Outcome outcome;
@@ -119,18 +123,20 @@ public class AuthorizationService {
         } catch (DuplicateKeyException race) {
             // The same network_auth_id was decided by another request at the same moment.
             // Our transaction rolled back (including any hold); return the winner's answer.
-            AuthorizationResponse winner = authorizations.findResponse(request.networkAuthId()).orElseThrow(() -> race);
-            publishDuplicate(request, winner);
-            return winner;
+            return repeatAnswer(request, authorizations.findResponse(request.networkAuthId()).orElseThrow(() -> race));
         }
-
-        // Only after commit: tell the dashboards
-        if (outcome.duplicate()) {
-            publishDuplicate(request, outcome.response());
-        } else {
-            publishDecision(request, outcome.card(), outcome.response());
+        if (outcome.earlier() != null) {
+            return repeatAnswer(request, outcome.earlier());
         }
+        publishDecision(request, outcome.card(), outcome.response()); // only after commit: tell the dashboards
         return outcome.response();
+    }
+
+    /** The id was decided before: same payment gets the same answer, a different one is refused. */
+    private AuthorizationResponse repeatAnswer(AuthorizationRequest request, Decided<AuthorizationResponse> earlier) {
+        reusedIds.requireSamePayment(earlier.request(), request, ReusedPaymentIds.Refused.PAYMENT);
+        publishDuplicate(request, earlier.answer());
+        return earlier.answer();
     }
 
     private Outcome decide(AuthorizationRequest request, AgentIntent intent, String approvedBy, long startNanos) {
@@ -139,9 +145,9 @@ public class AuthorizationService {
                 .orElseThrow(() -> new NotFoundException("card", request.cardId()));
 
         // Re-check after the lock: this swipe's twin may have just finished
-        Optional<AuthorizationResponse> twin = authorizations.findResponse(request.networkAuthId());
+        Optional<Decided<AuthorizationResponse>> twin = authorizations.findResponse(request.networkAuthId());
         if (twin.isPresent()) {
-            return new Outcome(twin.get(), true, card);
+            return new Outcome(null, twin.get(), card);
         }
 
         // Lock 2 (the company's money) is only taken if every earlier rule passed
@@ -184,7 +190,7 @@ public class AuthorizationService {
         if (decision.declineReason() == DeclineReason.SUSPECTED_CARD_TESTING && testing[0] != null) {
             reactToCardTesting(card, request, testing[0]);
         }
-        return new Outcome(response, false, card);
+        return new Outcome(response, null, card);
     }
 
     /** A card under test is frozen; a merchant used for testing gets one alert per burst. */
@@ -266,37 +272,46 @@ public class AuthorizationService {
      * <p>The network's answer is final: an approval is honoured even if the card was frozen
      * or the company was short. We also run our own rules to say whether we'd have agreed,
      * and if the company didn't have the money, the shortfall is fronted from the stand-in
-     * exposure account so the books stay exact. Safe to repeat: same network id, same result.
+     * exposure account so the books stay exact. Safe to repeat: same payment, same result.
+     * An advice whose id belongs to a different payment can't be recorded (409) and is flagged
+     * for a person to review, because the merchant already has the network's answer.
      */
     public AdviceResult recordAdvice(StandInAdvice advice) {
         AuthorizationRequest request = advice.request();
-        Optional<AdviceResult> existing = authorizations.findAdviceResult(request.networkAuthId());
+        Optional<Decided<AdviceResult>> existing = authorizations.findAdviceResult(request.networkAuthId());
         if (existing.isPresent()) {
-            return existing.get();
+            return repeatAdvice(request, existing.get());
         }
         long startNanos = System.nanoTime();
         AdviceOutcome outcome;
         try {
             outcome = tx.execute(status -> recordAdviceLocked(advice, startNanos));
         } catch (DuplicateKeyException race) {
-            return authorizations.findAdviceResult(request.networkAuthId()).orElseThrow(() -> race);
+            return repeatAdvice(request, authorizations.findAdviceResult(request.networkAuthId()).orElseThrow(() -> race));
         }
-        if (outcome.created()) {
-            publishAdvice(request, outcome.card(), outcome.result());
+        if (outcome.earlier() != null) {
+            return repeatAdvice(request, outcome.earlier());
         }
+        publishAdvice(request, outcome.card(), outcome.result());
         return outcome.result();
     }
 
-    private record AdviceOutcome(AdviceResult result, LockedCard card, boolean created) {
+    private AdviceResult repeatAdvice(AuthorizationRequest request, Decided<AdviceResult> earlier) {
+        reusedIds.requireSamePayment(earlier.request(), request, ReusedPaymentIds.Refused.ADVICE);
+        return earlier.answer();
+    }
+
+    /** @param earlier set when this id was already recorded; then nothing new was done */
+    private record AdviceOutcome(AdviceResult result, Decided<AdviceResult> earlier, LockedCard card) {
     }
 
     private AdviceOutcome recordAdviceLocked(StandInAdvice advice, long startNanos) {
         AuthorizationRequest request = advice.request();
         LockedCard card = authorizations.lockCard(request.cardId())
                 .orElseThrow(() -> new NotFoundException("card", request.cardId()));
-        Optional<AdviceResult> twin = authorizations.findAdviceResult(request.networkAuthId());
+        Optional<Decided<AdviceResult>> twin = authorizations.findAdviceResult(request.networkAuthId());
         if (twin.isPresent()) {
-            return new AdviceOutcome(twin.get(), card, false);
+            return new AdviceOutcome(null, twin.get(), card);
         }
 
         // What would our own engine have said? (Takes the same locks, in the same order.)
@@ -335,7 +350,7 @@ public class AuthorizationService {
 
         AdviceResult result = new AdviceResult(authorizationId, request.networkAuthId(), advice.approved(),
                 engine.approved(), engine.declineReason(), covered, uncovered);
-        return new AdviceOutcome(result, card, true);
+        return new AdviceOutcome(result, null, card);
     }
 
     private void publishAdvice(AuthorizationRequest request, LockedCard card, AdviceResult result) {
