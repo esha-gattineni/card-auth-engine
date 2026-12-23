@@ -110,6 +110,10 @@ public class AuthorizationRepository {
     public record ShadowResult(int version, boolean approved, DeclineReason declineReason) {
     }
 
+    /** An earlier answer together with the payment it was given for. */
+    public record Decided<T>(AuthorizationRequest request, T answer) {
+    }
+
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
@@ -120,27 +124,30 @@ public class AuthorizationRepository {
 
     // ---- authorize ----------------------------------------------------
 
-    public Optional<AuthorizationResponse> findResponse(String networkAuthId) {
+    /** Check the payment is the same one before repeating the answer: see {@link ReusedPaymentIds}. */
+    public Optional<Decided<AuthorizationResponse>> findResponse(String networkAuthId) {
         return jdbc.sql("""
-                        SELECT id, approved, decline_reason, available_after_minor, decision_ms
+                        SELECT id, approved, decline_reason, available_after_minor, decision_ms,
+                               network_auth_id, card_id, amount_minor, currency, merchant_name, mcc, merchant_country
                           FROM authorizations
                          WHERE network_auth_id = :networkAuthId
                         """)
                 .param("networkAuthId", networkAuthId)
-                .query((rs, row) -> new AuthorizationResponse(
+                .query((rs, row) -> new Decided<>(mapRequest(rs), new AuthorizationResponse(
                         rs.getObject("id", UUID.class),
                         rs.getBoolean("approved"),
                         DeclineReason.fromDb(rs.getString("decline_reason")),
                         rs.getLong("available_after_minor"),
-                        rs.getBigDecimal("decision_ms")))
+                        rs.getBigDecimal("decision_ms"))))
                 .optional();
     }
 
     /** The stored result of a stand-in advice, so a re-sent advice gets the same answer. */
-    public Optional<AdviceResult> findAdviceResult(String networkAuthId) {
+    public Optional<Decided<AdviceResult>> findAdviceResult(String networkAuthId) {
         return jdbc.sql("""
                         SELECT id, network_auth_id, approved, engine_would_approve, engine_decline_reason,
-                               amount_minor, uncovered_minor
+                               uncovered_minor,
+                               card_id, amount_minor, currency, merchant_name, mcc, merchant_country
                           FROM authorizations
                          WHERE network_auth_id = :networkAuthId
                         """)
@@ -150,14 +157,14 @@ public class AuthorizationRepository {
                     Boolean wouldApproveOrNull = rs.wasNull() ? null : wouldApprove;
                     long uncovered = rs.getLong("uncovered_minor");
                     boolean approved = rs.getBoolean("approved");
-                    return new AdviceResult(
+                    return new Decided<>(mapRequest(rs), new AdviceResult(
                             rs.getObject("id", UUID.class),
                             rs.getString("network_auth_id"),
                             approved,
                             wouldApproveOrNull,
                             DeclineReason.fromDb(rs.getString("engine_decline_reason")),
                             approved ? rs.getLong("amount_minor") - uncovered : 0,
-                            uncovered);
+                            uncovered));
                 })
                 .optional();
     }
@@ -415,6 +422,19 @@ public class AuthorizationRepository {
     }
 
     // ---- mapping --------------------------------------------------------
+
+    /** The payment exactly as it was first sent. */
+    private static AuthorizationRequest mapRequest(ResultSet rs) throws SQLException {
+        return new AuthorizationRequest(
+                rs.getString("network_auth_id"),
+                rs.getObject("card_id", UUID.class),
+                rs.getLong("amount_minor"),
+                rs.getString("currency"),
+                new AuthorizationRequest.Merchant(
+                        rs.getString("merchant_name"),
+                        rs.getString("mcc"),
+                        rs.getString("merchant_country")));
+    }
 
     private static AuthorizationRecord mapRecord(ResultSet rs) throws SQLException {
         return new AuthorizationRecord(

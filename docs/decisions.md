@@ -23,6 +23,8 @@ Locks are always taken in the same order (card, then account, then authorization
 **6. Duplicate swipes are safe (idempotency).**
 `network_auth_id`, `network_capture_id`, and `network_refund_id` are unique. Sending the same message twice returns the original answer instead of doing the work again.
 
+An id alone doesn't prove it's the same message, so the engine compares the card, amount, currency and merchant with the stored payment before repeating an answer. If anything differs it returns `409 network_id_reused` and raises one alert. I compare the stored columns rather than a hash: they were already saved, so old payments are protected without a backfill, and the alert can say what changed. *(Tested: different payments racing with one id → one answer, the rest refused.)*
+
 **7. A decline is a normal 200 response.**
 To the network, "no" is a valid answer. HTTP errors are only for broken requests.
 

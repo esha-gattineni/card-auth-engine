@@ -92,7 +92,7 @@ Every save is a new numbered version of the card's rules. The card shows `contro
 | `GET /risk/alerts?company_id=&limit=50` | Card-testing alerts, newest first: `kind` (`card_testing_card` or `card_testing_merchant`), card, merchant, `detail`, `action` (`card_frozen` or `merchant_blocked`). With `company_id`: that company's alerts plus merchant-wide ones |
 | `POST /simulator/card-testing-attack` | Plays an attack from a leaked batch of 7 cards (see [risk-rules.md](risk-rules.md)) and returns what got through and what was caught |
 
-Alerts are also pushed on `/events` as `risk_alert`.
+Alerts are also pushed on `/events` as `risk_alert`. An alert of kind `payment_id_reused` means a payment ID came back with a different payment: action `payment_refused` (the merchant was told no) or `advice_not_recorded` (the network had already approved or declined it during an outage, so a person needs to review it).
 
 ## Network endpoints (called by the card network)
 
@@ -116,7 +116,7 @@ Alerts are also pushed on `/events` as `risk_alert`.
   "decision_ms": 3.42
 }
 ```
-Sending the same `network_auth_id` again returns exactly the same body and places no second hold. An unknown card is `404 card_not_found`.
+Sending the same payment again (same `network_auth_id`, card, amount, currency and merchant) returns exactly the same body and places no second hold. The same `network_auth_id` with anything else changed is `409 network_id_reused`: nothing is approved and an alert is raised. An unknown card is `404 card_not_found`.
 
 Decline reasons, in the order they're checked: `card_frozen`, `card_closed`, `currency_not_supported`, `suspected_card_testing`, `outside_agent_mandate` (agent cards: mandate, AI check, approval), `merchant_category_blocked`, `over_transaction_limit`, `over_monthly_limit`, `velocity_limit`, `outside_agent_mandate` (agent budget), `insufficient_funds`.
 
