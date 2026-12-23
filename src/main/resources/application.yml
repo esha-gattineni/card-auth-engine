@@ -21,6 +21,8 @@ server:
 app:
   hold-expiry-days: ${HOLD_EXPIRY_DAYS:7}
   overcapture-percent: ${OVERCAPTURE_PERCENT:20}
+  # Approvals older than this with no clearing record from the network are reported as missing
+  clearing-due-days: ${CLEARING_DUE_DAYS:3}
   supported-currencies: ${SUPPORTED_CURRENCIES:USD}
   demo:
     seed-on-startup: ${DEMO_SEED:true}

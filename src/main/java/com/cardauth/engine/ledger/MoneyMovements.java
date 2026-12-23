@@ -16,6 +16,7 @@ import java.util.UUID;
  * release    company held                    company available
  * capture    held (+ available for a tip)    network settlement
  * refund     network settlement              company available
+ * correction company available               network settlement (or the other way round)
  * </pre>
  */
 public final class MoneyMovements {
@@ -130,6 +131,25 @@ public final class MoneyMovements {
                 company.currency(), List.of(
                         LedgerEntry.out(networkSettlement, cents),
                         LedgerEntry.in(company.available(), cents)));
+    }
+
+    /**
+     * Fixes a charge that turned out wrong when compared with the network's clearing records.
+     * The original charge stays in the ledger; this adds the difference on top.
+     *
+     * @param change positive to charge the company more, negative to give money back
+     */
+    public static LedgerTransaction clearingCorrection(CompanyAccounts company, UUID networkSettlement,
+                                                       Money change, UUID authorizationId) {
+        requireCurrency(change, company);
+        long cents = change.minorUnits();
+        if (cents == 0) {
+            throw new IllegalArgumentException("A correction can't be zero");
+        }
+        return new LedgerTransaction(TransactionKind.CLEARING_CORRECTION, authorizationId, "Clearing correction",
+                company.currency(), List.of(
+                        new LedgerEntry(company.available(), -cents),
+                        new LedgerEntry(networkSettlement, cents)));
     }
 
     private static long requirePositive(Money amount, CompanyAccounts company) {

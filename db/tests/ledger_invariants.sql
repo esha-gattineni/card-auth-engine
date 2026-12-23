@@ -165,5 +165,23 @@ BEGIN
   RAISE NOTICE 'PASS 10: whole ledger sums to zero';
 END $$;
 
+-- 11. A resolved discrepancy is an audit record: it can't be edited, reopened or deleted
+DO $$
+DECLARE run uuid; item uuid; refused int := 0;
+BEGIN
+  INSERT INTO reconciliation_runs (business_date, cutoff, file_sha256, presentments, presented_minor)
+  VALUES (current_date, now(), repeat('a', 64), 1, 100) RETURNING id INTO run;
+  INSERT INTO discrepancies (run_id, kind, clearing_id, network_auth_id, presented_minor, booked_minor, explanation)
+  VALUES (run, 'unmatched_presentment', 'c', 'a', 100, 0, 'test') RETURNING id INTO item;
+  UPDATE discrepancies SET resolved_by = 'Maya', resolution_note = 'ok', resolved_at = now(), books_action = 'none'
+   WHERE id = item;
+  BEGIN UPDATE discrepancies SET resolution_note = 'changed' WHERE id = item;
+  EXCEPTION WHEN insufficient_privilege THEN refused := refused + 1; END;
+  BEGIN DELETE FROM discrepancies WHERE id = item;
+  EXCEPTION WHEN insufficient_privilege THEN refused := refused + 1; END;
+  IF refused <> 2 THEN RAISE EXCEPTION 'FAIL: a resolved discrepancy was changed'; END IF;
+  RAISE NOTICE 'PASS 11: resolved discrepancies cannot be changed';
+END $$;
+
 ROLLBACK;
 \echo 'All database invariant tests passed.'

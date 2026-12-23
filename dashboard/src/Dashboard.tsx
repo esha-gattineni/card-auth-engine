@@ -19,6 +19,8 @@ import { DECLINE_LABELS } from './lib/format'
 import { playAlarm, playDecision } from './lib/sound'
 import { useLiveFeed } from './lib/useLiveFeed'
 import { RiskPanel } from './components/RiskPanel'
+import { TabBar, TABS, useTab } from './components/TabBar'
+import { ReconciliationTab } from './components/ReconciliationTab'
 
 function readSoundSetting() {
   try {
@@ -34,6 +36,7 @@ interface Toast {
 }
 
 export default function Dashboard() {
+  const [tab, setTab] = useTab()
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [cards, setCards] = useState<Card[]>([])
@@ -179,6 +182,8 @@ export default function Dashboard() {
       const key = e.key.toLowerCase()
       if (key === '?') setHelp((h) => !h)
       else if (key === 'escape') setHelp(false)
+      else if (/^[1-9]$/.test(key) && TABS[Number(key) - 1]) setTab(TABS[Number(key) - 1].id)
+      else if (tab !== 'live') return
       else if (key === 'o') void toggleEngine()
       else if (key === 't') void runStress()
       else if ((key === 's' || key === 'd') && cardId) {
@@ -195,7 +200,7 @@ export default function Dashboard() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cardId, toggleEngine, runStress, toast])
+  }, [cardId, toggleEngine, runStress, toast, tab, setTab])
 
   function toggleSound() {
     setSound((on) => {
@@ -229,27 +234,34 @@ export default function Dashboard() {
           its own.
         </p>
       )}
-      <main className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)_minmax(280px,330px)] lg:gap-8">
-        <CardPanel
-          companies={companies}
-          companyId={companyId}
-          onCompany={setCompanyId}
-          cards={cards}
-          cardId={cardId}
-          onCard={setCardId}
-          refresh={refresh}
-        />
-        <div className="min-w-0">
-          {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}
-          <MoneyFlow ref={flow} summary={summary} offline={offline} />
-          <div className="mt-6">
-            <ReceiptTape receipts={receipts} connected={connected} offline={offline} />
+      <TabBar tab={tab} onTab={setTab} />
+      <main id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'reconciliation' ? (
+          <ReconciliationTab />
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)_minmax(280px,330px)] lg:gap-8">
+            <CardPanel
+              companies={companies}
+              companyId={companyId}
+              onCompany={setCompanyId}
+              cards={cards}
+              cardId={cardId}
+              onCard={setCardId}
+              refresh={refresh}
+            />
+            <div className="min-w-0">
+              {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}
+              <MoneyFlow ref={flow} summary={summary} offline={offline} />
+              <div className="mt-6">
+                <ReceiptTape receipts={receipts} connected={connected} offline={offline} />
+              </div>
+            </div>
+            <div className="space-y-8">
+              <ProofPanel decisions={decisions} totals={totals} stress={stressState} />
+              <RiskPanel version={riskVersion} refresh={refresh} />
+            </div>
           </div>
-        </div>
-        <div className="space-y-8">
-          <ProofPanel decisions={decisions} totals={totals} stress={stressState} />
-          <RiskPanel version={riskVersion} refresh={refresh} />
-        </div>
+        )}
       </main>
       <Toasts toasts={toasts} />
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
@@ -351,6 +363,7 @@ const SHORTCUTS: [string, string][] = [
   ['D', 'Send the same swipe twice at once'],
   ['O', 'Take the engine down, or bring it back'],
   ['T', 'Run the 1,000-swipe stress test'],
+  ['1–2', 'Switch between Live and Reconciliation'],
   ['?', 'Show or hide these shortcuts'],
 ]
 

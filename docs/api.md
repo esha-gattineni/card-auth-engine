@@ -195,6 +195,19 @@ Stand-in authorizations show `"decided_by": "network_stand_in"`, `engine_would_a
 | `GET /terminal/address` | This computer's Wi-Fi addresses, so the dashboard's QR code works from a phone |
 | `POST /terminal/payments` `{ "card_id", "amount_minor", "merchant": { "name", "mcc" } }` | Pays like a real swipe (max $1,000). Returns `approved`, `decided_by` (`issuer` or `network_stand_in`), `decline_reason`, `decision_ms` |
 
+## Reconciliation
+
+How it works: [reconciliation.md](reconciliation.md).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /reconciliation/files` (body: the file, `text/csv`) | Compares a clearing file with our books and returns the run with its `discrepancies`. The same file again returns the first result. `400 invalid_clearing_file` if it's cut short or unreadable |
+| `GET /reconciliation/runs?limit=20` | Recent runs, without their discrepancies |
+| `GET /reconciliation/runs/{id}` | One run. Shows at most 100 discrepancies of each kind |
+| `POST /reconciliation/discrepancies/{id}/resolve` `{ "by", "note", "correct_books": false }` | Records a person's decision, once. With `correct_books`, also adds the ledger entry. `409` if it's already resolved or the books changed since, `422` if there's nothing to correct |
+| `POST /simulator/reconciliation-examples` | Demo: makes the five example cases and returns the network's file for them |
+| `GET /simulator/clearing-file` | Demo: today's file from a network that agrees with us |
+
 ## Ledger totals
 
 ### `GET /ledger/accounts`

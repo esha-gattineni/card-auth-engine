@@ -8,6 +8,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record AppProperties(
         int holdExpiryDays,
         int overcapturePercent,
+        int clearingDueDays,
         List<String> supportedCurrencies,
         Demo demo,
         Simulator simulator,
