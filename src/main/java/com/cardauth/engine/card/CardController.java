@@ -1,5 +1,6 @@
 package com.cardauth.engine.card;
 
+import com.cardauth.engine.security.CompanyGuard;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -21,9 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class CardController {
 
     private final CardService cards;
+    private final CompanyGuard guard;
 
-    public CardController(CardService cards) {
+    public CardController(CardService cards, CompanyGuard guard) {
         this.cards = cards;
+        this.guard = guard;
     }
 
     public record CreateCardRequest(
@@ -39,6 +42,7 @@ public class CardController {
     @PostMapping("/cards")
     @ResponseStatus(HttpStatus.CREATED)
     public Card create(@Valid @RequestBody CreateCardRequest request) {
+        guard.requireCompany(request.companyId());
         return cards.create(request.companyId(), request.cardholderName(), request.last4());
     }
 

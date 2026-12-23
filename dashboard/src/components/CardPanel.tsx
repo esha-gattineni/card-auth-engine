@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, type Card, type CompanySummary, type DoubleSwipeResult, type SimulatedSwipe } from '../lib/api'
 import { DECLINE_LABELS, mccLabel, money, velocityText } from '../lib/format'
+import { useSession } from '../lib/session'
 import { RulesEditor } from './RulesEditor'
 import { ShadowStatus } from './RuleLab'
 
@@ -246,25 +247,28 @@ function SwipeActions({ card, refresh }: { card: Card; refresh: () => void }) {
         : `The engine is offline and the card network declined it: ${r.stand_in.reason ?? 'backup rules'}.`
       : undefined
 
+  const { demo } = useSession()
   const closed = card.status === 'closed'
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          onClick={() => run('swipe', async () => describeSwipe(await api.swipe(card.id)))}
-          disabled={busy !== null}
-          className="rounded-md bg-cobalt px-3 py-2.5 text-sm font-semibold text-white hover:bg-cobalt-deep disabled:opacity-60"
-        >
-          {busy === 'swipe' ? 'Swiping…' : 'Swipe this card'}
-        </button>
-        <button
-          onClick={() => run('double', async () => describeDouble(await api.doubleSwipe(card.id)))}
-          disabled={busy !== null}
-          className="rounded-md border border-cobalt px-3 py-2.5 text-sm font-semibold text-cobalt hover:bg-paper disabled:opacity-60"
-        >
-          {busy === 'double' ? 'Sending…' : 'Send it twice at once'}
-        </button>
-      </div>
+      {demo && (
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={() => run('swipe', async () => describeSwipe(await api.swipe(card.id)))}
+            disabled={busy !== null}
+            className="rounded-md bg-cobalt px-3 py-2.5 text-sm font-semibold text-white hover:bg-cobalt-deep disabled:opacity-60"
+          >
+            {busy === 'swipe' ? 'Swiping…' : 'Swipe this card'}
+          </button>
+          <button
+            onClick={() => run('double', async () => describeDouble(await api.doubleSwipe(card.id)))}
+            disabled={busy !== null}
+            className="rounded-md border border-cobalt px-3 py-2.5 text-sm font-semibold text-cobalt hover:bg-paper disabled:opacity-60"
+          >
+            {busy === 'double' ? 'Sending…' : 'Send it twice at once'}
+          </button>
+        </div>
+      )}
       {!closed && (
         <button
           onClick={() =>

@@ -81,8 +81,11 @@ Same reasoning as the append-only ledger: you should be able to answer "which ru
 **26. Reconciliation finds problems, people fix them.**
 Comparing a clearing file never moves money. A person resolves each difference once, with a note, and can ask for a correction, which is a new ledger entry for the difference. The database refuses to edit or delete a resolution. Details: [reconciliation.md](reconciliation.md).
 
+**27. Closed unless opened.**
+Any endpoint not listed in `SecurityConfig` needs a sign-in, and a test calls every endpoint in the app without one. Another company's card or payment answers `404`, the same as one that doesn't exist. Tokens are random and only their hash is stored, so signing out works at once. Details: [security.md](security.md).
+
 ## Known simplifications (say these out loud in interviews)
-- No authentication. Every endpoint is open, including the simulator, because this is a public demo. A real issuer would authenticate the network with mutual TLS and the dashboard with user logins.
+- The public demo lets anyone sign in without a password. A real issuer would also authenticate the network with mutual TLS rather than one shared key, and limit repeated sign-in attempts.
 - The two system accounts (funding source, network settlement) are "hot rows": every top-up locks one, every capture locks the other. At real scale you'd split them per partition or stop tracking a running balance on them.
 - One currency (USD).
 - The card network is simulated; there's no real Visa or Mastercard connection.

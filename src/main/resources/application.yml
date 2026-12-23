@@ -25,7 +25,13 @@ app:
   clearing-due-days: ${CLEARING_DUE_DAYS:3}
   supported-currencies: ${SUPPORTED_CURRENCIES:USD}
   demo:
-    seed-on-startup: ${DEMO_SEED:true}
+    enabled: ${DEMO_MODE:false}   # open sign-in and demo buttons; never with real data
+    seed-on-startup: ${DEMO_SEED:${DEMO_MODE:false}}
+  # The card network's key for /network/**. Empty = nobody can call it.
+  network-api-key: ${NETWORK_API_KEY:}
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
   simulator:
     auto-start: ${SIMULATOR_AUTO_START:false}
     interval-ms: ${SIMULATOR_INTERVAL_MS:1500}

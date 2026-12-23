@@ -10,6 +10,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
@@ -53,6 +54,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<ErrorBody> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
         return respond(HttpStatus.BAD_REQUEST, "invalid_request", e.getName() + " is not valid");
+    }
+
+    /** A browser closed its live stream. Nothing went wrong, and there's nobody left to answer. */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    void handleClosedStream() {
     }
 
     @ExceptionHandler(Exception.class)

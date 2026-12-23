@@ -1,6 +1,6 @@
 // k6 load test for POST /network/authorizations
 // Run:  k6 run loadtest/authorize.js
-//       BASE_URL=https://your-api.onrender.com RATE=100 k6 run loadtest/authorize.js
+//       BASE_URL=https://your-api.onrender.com NETWORK_API_KEY=... RATE=100 k6 run loadtest/authorize.js
 //
 // Sends realistic swipes against the seeded cards, including ~5% exact
 // duplicates (same network_auth_id) to prove they never create a second hold.
@@ -10,6 +10,7 @@ import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
+const NETWORK_API_KEY = __ENV.NETWORK_API_KEY || 'local-network-key'; // what `make run` uses
 const RATE = Number(__ENV.RATE || 200); // swipes per second
 
 export const options = {
@@ -76,7 +77,7 @@ export default function () {
   lastBody = body;
 
   const res = http.post(`${BASE_URL}/network/authorizations`, body, {
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${NETWORK_API_KEY}` },
     tags: { name: 'authorize' },
   });
 

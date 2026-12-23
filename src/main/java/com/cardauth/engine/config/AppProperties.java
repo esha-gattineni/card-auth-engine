@@ -13,10 +13,20 @@ public record AppProperties(
         Demo demo,
         Simulator simulator,
         Cors cors,
-        Risk risk) {
+        Risk risk,
+        String networkApiKey,
+        Admin admin) {
 
-    /** Load the demo companies and cards when the database is empty. */
-    public record Demo(boolean seedOnStartup) {
+    /**
+     * @param enabled       demo mode: visitors sign in without a password, and the simulator, phone
+     *                      terminal and outage switch work. Never with real data.
+     * @param seedOnStartup load the demo companies and cards when the database is empty
+     */
+    public record Demo(boolean enabled, boolean seedOnStartup) {
+    }
+
+    /** The first admin account, created on startup when there are no users yet. */
+    public record Admin(String email, String password) {
     }
 
     /** The fake card network. {@code autoStart} sends a swipe every {@code intervalMs}. */

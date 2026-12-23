@@ -15,12 +15,16 @@ Two pieces: the **API** (Java + Postgres) and the **dashboard** (a static React 
    | `DB_USER` | `${{Postgres.PGUSER}}` |
    | `DB_PASSWORD` | `${{Postgres.PGPASSWORD}}` |
    | `SIMULATOR_AUTO_START` | `true` (background swipes, so the demo is never empty) |
+   | `DEMO_MODE` | `true` for a public demo. **Without it, visitors only see a sign-in form** and there's no demo data |
+   | `NETWORK_API_KEY` | a long random value, only needed to call `/network` or run the load test |
    | `CORS_ALLOWED_ORIGINS` | your dashboard's address from step 2, e.g. `https://card-auth.vercel.app` |
 
    Note that `DB_URL` must start with `jdbc:postgresql://`. The `postgres://...` URL that hosts show by default won't work as is.
 5. Under networking, generate a public domain. Check `https://<your-api>/actuator/health` says `UP`.
 
 On first start the app creates the tables and loads the demo companies and cards.
+
+For anything other than a demo, leave `DEMO_MODE` out and set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (at least 12 characters) to create the first admin. See [security.md](security.md).
 
 ## 2. Dashboard (Vercel)
 
@@ -34,5 +38,5 @@ On first start the app creates the tables and loads the demo companies and cards
 Run the load test against the deployed API and paste the results into the README:
 
 ```bash
-BASE_URL=https://<your-api> RATE=100 k6 run loadtest/authorize.js
+BASE_URL=https://<your-api> NETWORK_API_KEY=<your-key> RATE=100 k6 run loadtest/authorize.js
 ```

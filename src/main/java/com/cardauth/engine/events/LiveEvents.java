@@ -1,8 +1,13 @@
 package com.cardauth.engine.events;
 
+import com.cardauth.engine.security.Caller;
+import com.cardauth.engine.security.CompanyOwned;
 import java.io.IOException;
+import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -18,35 +23,55 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *
  * <p>Sending happens on a separate thread, so a slow browser can never slow down a swipe
  * decision. Events are only published after the database transaction has committed.
+ *
+ * <p>Each dashboard only gets its own company's events. An event with no company goes to the
+ * bank's staff only.
  */
 @Component
 public class LiveEvents {
 
-    private final List<SseEmitter> listeners = new CopyOnWriteArrayList<>();
+    private record Listener(SseEmitter emitter, Caller caller) {
+    }
+
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService sender = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "live-events");
         t.setDaemon(true);
         return t;
     });
 
-    public SseEmitter subscribe() {
-        SseEmitter emitter = new SseEmitter(0L); // no timeout; the browser reconnects if dropped
-        listeners.add(emitter);
-        emitter.onCompletion(() -> listeners.remove(emitter));
-        emitter.onTimeout(() -> listeners.remove(emitter));
-        emitter.onError(e -> listeners.remove(emitter));
-        sender.execute(() -> send(emitter, "hello", Map.of("message", "connected")));
+    public SseEmitter subscribe(Caller caller) {
+        // Closes when the sign-in runs out; the browser reconnects, and then needs a valid one
+        long timeout = caller.expiresAt() == null ? 0L
+                : Math.max(1, Duration.between(OffsetDateTime.now(), caller.expiresAt()).toMillis());
+        SseEmitter emitter = new SseEmitter(timeout);
+        Listener listener = new Listener(emitter, caller);
+        listeners.add(listener);
+        emitter.onCompletion(() -> listeners.remove(listener));
+        emitter.onTimeout(emitter::complete);
+        emitter.onError(e -> listeners.remove(listener));
+        sender.execute(() -> send(listener, "hello", Map.of("message", "connected")));
         return emitter;
     }
 
-    /** Queue an event for every connected dashboard. Never blocks the caller. */
+    /** Queue an event for every dashboard allowed to see it. Never blocks the caller. */
     public void publish(String type, Object payload) {
+        publish(type, payload, null);
+    }
+
+    /** {@code forCompanies} is what everyone but the bank's staff gets; null = nothing. */
+    public void publish(String type, Object payload, Object forCompanies) {
         if (listeners.isEmpty()) {
             return;
         }
+        UUID owner = payload instanceof CompanyOwned owned ? owned.companyId() : null;
         sender.execute(() -> {
-            for (SseEmitter emitter : listeners) {
-                send(emitter, type, payload);
+            for (Listener listener : listeners) {
+                if (listener.caller().maySee(owner)) {
+                    send(listener, type, payload);
+                } else if (forCompanies != null) {
+                    send(listener, type, forCompanies);
+                }
             }
         });
     }
@@ -79,21 +104,21 @@ public class LiveEvents {
             return;
         }
         sender.execute(() -> {
-            for (SseEmitter emitter : listeners) {
+            for (Listener listener : listeners) {
                 try {
-                    emitter.send(SseEmitter.event().comment("ping"));
+                    listener.emitter().send(SseEmitter.event().comment("ping"));
                 } catch (IOException | IllegalStateException e) {
-                    listeners.remove(emitter);
+                    listeners.remove(listener);
                 }
             }
         });
     }
 
-    private void send(SseEmitter emitter, String type, Object payload) {
+    private void send(Listener listener, String type, Object payload) {
         try {
-            emitter.send(SseEmitter.event().name(type).data(payload, MediaType.APPLICATION_JSON));
+            listener.emitter().send(SseEmitter.event().name(type).data(payload, MediaType.APPLICATION_JSON));
         } catch (IOException | IllegalStateException e) {
-            listeners.remove(emitter); // browser went away
+            listeners.remove(listener); // browser went away
         }
     }
 }

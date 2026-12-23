@@ -1,5 +1,6 @@
 package com.cardauth.engine.reconciliation;
 
+import com.cardauth.engine.security.Caller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -24,7 +25,7 @@ public class ReconciliationController {
     }
 
     /** @param correctBooks true to also add the ledger entry that brings our books in line */
-    public record Resolution(@NotBlank @Size(max = 100) String by, @NotBlank @Size(max = 500) String note,
+    public record Resolution(@NotBlank @Size(max = 500) String note,
                              boolean correctBooks) {
     }
 
@@ -44,9 +45,10 @@ public class ReconciliationController {
         return reconciliation.get(id);
     }
 
+    /** Signed with the name from the login, never one from the request. */
     @PostMapping("/reconciliation/discrepancies/{id}/resolve")
     public ReconciliationRun resolve(@PathVariable UUID id, @Valid @RequestBody Resolution request) {
-        return reconciliation.resolve(id, request.by(), request.note(), request.correctBooks());
+        return reconciliation.resolve(id, Caller.current(), request.note(), request.correctBooks());
     }
 
     /** Demo only: today's file from a network that agrees with us about everything. */

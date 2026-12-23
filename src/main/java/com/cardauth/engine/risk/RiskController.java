@@ -1,5 +1,6 @@
 package com.cardauth.engine.risk;
 
+import com.cardauth.engine.security.Caller;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +20,13 @@ public class RiskController {
     @GetMapping("/risk/alerts")
     public List<RiskAlert> alerts(@RequestParam(name = "company_id", required = false) UUID companyId,
                                   @RequestParam(defaultValue = "50") int limit) {
-        return alerts.recent(companyId, Math.max(1, Math.min(limit, 200)));
+        Caller caller = Caller.current();
+        int max = Math.clamp(limit, 1, 200);
+        if (caller.seesEveryCompany()) {
+            return alerts.recent(companyId, max);
+        }
+        // Merchant-wide alerts are shared, but not whose card set them off
+        return alerts.recent(caller.companyId(), max).stream()
+                .map(a -> a.companyId() == null ? a.withoutCard() : a).toList();
     }
 }

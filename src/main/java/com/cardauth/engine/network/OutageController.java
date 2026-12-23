@@ -1,5 +1,6 @@
 package com.cardauth.engine.network;
 
+import com.cardauth.engine.security.Caller;
 import com.cardauth.engine.simulator.CardNetworkSimulator;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -23,7 +24,8 @@ public class OutageController {
 
     @GetMapping("/engine/status")
     public EngineStatus status() {
-        return network.status();
+        EngineStatus status = network.status();
+        return Caller.current().seesEveryCompany() ? status : status.withoutReport();
     }
 
     /**

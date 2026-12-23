@@ -1,6 +1,8 @@
 package com.cardauth.engine.terminal;
 
 import com.cardauth.engine.authorization.DeclineReason;
+import com.cardauth.engine.security.Caller;
+import com.cardauth.engine.security.CompanyGuard;
 import com.cardauth.engine.simulator.CardNetworkSimulator;
 import com.cardauth.engine.simulator.CardNetworkSimulator.SimulatedSwipe;
 import jakarta.validation.Valid;
@@ -40,10 +42,12 @@ public class TerminalController {
 
     private final CardNetworkSimulator simulator;
     private final JdbcClient jdbc;
+    private final CompanyGuard guard;
 
-    public TerminalController(CardNetworkSimulator simulator, JdbcClient jdbc) {
+    public TerminalController(CardNetworkSimulator simulator, JdbcClient jdbc, CompanyGuard guard) {
         this.simulator = simulator;
         this.jdbc = jdbc;
+        this.guard = guard;
     }
 
     public record TerminalCard(UUID id, String last4, String cardholderName, String companyName, String status) {
@@ -76,14 +80,16 @@ public class TerminalController {
     public record LanAddresses(List<String> addresses) {
     }
 
-    /** Every card, so the phone can offer a picker. */
+    /** Every card the caller may see, so the phone can offer a picker. */
     @GetMapping("/cards")
     public List<TerminalCard> cards() {
         return jdbc.sql("""
                         SELECT c.id, c.last4, c.cardholder_name, co.name AS company_name, c.status::text AS status
                           FROM cards c JOIN companies co ON co.id = c.company_id
+                         WHERE CAST(:company AS uuid) IS NULL OR c.company_id = :company
                          ORDER BY co.created_at, c.created_at
                         """)
+                .param("company", Caller.current().companyId(), java.sql.Types.OTHER)
                 .query((rs, row) -> new TerminalCard(
                         rs.getObject("id", UUID.class),
                         rs.getString("last4"),
@@ -95,6 +101,7 @@ public class TerminalController {
 
     @PostMapping("/payments")
     public TapResult pay(@Valid @RequestBody TapRequest request) {
+        guard.requireCard(request.cardId());
         SimulatedSwipe swipe = simulator.tap(request.cardId(), request.merchant().name().strip(),
                 request.merchant().mcc(), request.amountMinor());
         if (swipe.response() != null) {

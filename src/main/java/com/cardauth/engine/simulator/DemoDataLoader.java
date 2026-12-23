@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Turn off with {@code DEMO_SEED=false}.
  */
 @Component
+@Order(1)
 @ConditionalOnProperty(name = "app.demo.seed-on-startup", havingValue = "true")
 public class DemoDataLoader implements ApplicationRunner {
 

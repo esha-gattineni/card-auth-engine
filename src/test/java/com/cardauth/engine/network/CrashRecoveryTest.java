@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,6 +42,7 @@ class CrashRecoveryTest {
     private final HttpClient http = HttpClient.newHttpClient();
     private Process server;
     private int port;
+    private String token = "";
 
     @AfterEach
     void stop() {
@@ -88,11 +91,11 @@ class CrashRecoveryTest {
                 "-cp", System.getProperty("java.class.path"), "com.cardauth.engine.CardAuthApplication"));
         builder.environment().putAll(java.util.Map.of("DB_URL", POSTGRES.getJdbcUrl(),
                 "DB_USER", POSTGRES.getUsername(), "DB_PASSWORD", POSTGRES.getPassword(),
-                "PORT", String.valueOf(port), "DEMO_SEED", "true", "SIMULATOR_AUTO_START", "false"));
+                "PORT", String.valueOf(port), "DEMO_SEED", "true", "SIMULATOR_AUTO_START", "false", "DEMO_MODE", "true"));
         server = builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log)).start();
         for (int i = 0; i < 600 && server.isAlive(); i++) {
             try {
-                if (send("GET", "/actuator/health", null).contains("UP")) {
+                if (send("GET", "/actuator/health", null).contains("UP") && signIn()) {
                     return;
                 }
             } catch (java.io.IOException notUpYet) {
@@ -103,10 +106,19 @@ class CrashRecoveryTest {
         throw new AssertionError("Server didn't start:\n" + java.nio.file.Files.readString(log.toPath()));
     }
 
+    /** Versions from before logins have no such page, and need no token. False if the demo users aren't there yet. */
+    private boolean signIn() throws Exception {
+        String answer = send("POST", "/auth/demo-login", "{\"email\": \"admin@demo.local\"}");
+        Matcher found = Pattern.compile("\"token\":\"([^\"]+)\"").matcher(answer);
+        token = found.find() ? found.group(1) : "";
+        return !token.isEmpty() || !answer.contains("demo_user_not_found");
+    }
+
     private String send(String method, String path, String body) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
                 .build();
         return http.send(request, HttpResponse.BodyHandlers.ofString()).body();

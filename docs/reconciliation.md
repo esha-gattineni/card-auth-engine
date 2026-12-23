@@ -33,7 +33,7 @@ An approval counts as missing after 3 days (`CLEARING_DUE_DAYS`). Before that, i
 2. **Decide.** A person writes a note. That can be all, for example "asked the network to fix it".
 3. **Correct, only if asked.** This adds a **new** ledger entry for the difference. The original entries stay. The amount is worked out from the books as they are at that moment, so if a late charge has arrived in the meantime the correction is refused instead of charging twice.
 
-Each decision keeps who, when, why, and which ledger entries it added. The database refuses to change or delete it. There are no logins yet, so "who" is only the name that was sent.
+Each decision keeps who, when, why, and which ledger entries it added. The database refuses to change or delete it. "Who" is the signed-in person, never a name sent with the request. Only the bank's staff can do this, because the network's file covers every company.
 
 ## The file
 

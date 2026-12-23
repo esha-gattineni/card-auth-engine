@@ -58,4 +58,4 @@ make test        # all the tests
 
 ## Limits
 
-The card network is simulated, and there are no logins yet. This is a portfolio project, not a real bank system. More detail is in [docs](docs/).
+The card network is simulated, and the demo lets anyone in without a password. This is a portfolio project, not a real bank system. More detail is in [docs](docs/).

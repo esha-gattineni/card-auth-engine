@@ -226,7 +226,7 @@ public class CardNetworkGateway {
 
     private EngineStatus publishStatus() {
         EngineStatus status = status();
-        events.publish("engine", status);
+        events.publish("engine", status, status.withoutReport());
         return status;
     }
 

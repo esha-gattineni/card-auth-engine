@@ -16,6 +16,7 @@ import {
   type StressResult,
 } from './lib/api'
 import { DECLINE_LABELS } from './lib/format'
+import { useSession } from './lib/session'
 import { playAlarm, playDecision } from './lib/sound'
 import { useLiveFeed } from './lib/useLiveFeed'
 import { RiskPanel } from './components/RiskPanel'
@@ -36,7 +37,11 @@ interface Toast {
 }
 
 export default function Dashboard() {
-  const [tab, setTab] = useTab()
+  const { bank, demo, runsDemo } = useSession()
+  // The network's clearing files cover every company, so that tab is for the bank only
+  const tabs = bank ? TABS : TABS.filter((t) => t.id === 'live')
+  const [chosenTab, setTab] = useTab()
+  const tab = bank ? chosenTab : 'live'
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [cards, setCards] = useState<Card[]>([])
@@ -89,8 +94,8 @@ export default function Dashboard() {
   }, [])
 
   const loadSummary = useCallback(() => {
-    api.ledgerSummary().then(setSummary).catch(() => {})
-  }, [])
+    if (bank) api.ledgerSummary().then(setSummary).catch(() => {})
+  }, [bank])
 
   // Balances change with every event; re-read them at most a few times a second
   const pending = useRef<number | null>(null)
@@ -103,6 +108,15 @@ export default function Dashboard() {
       loadSummary()
     }, 300)
   }, [loadCompanies, loadCards, loadSummary])
+
+  // Don't let a waiting refresh run after someone else has signed in
+  useEffect(
+    () => () => {
+      if (pending.current !== null) window.clearTimeout(pending.current)
+      pending.current = null
+    },
+    [],
+  )
 
   const onBatch = useCallback((messages: LiveMessage[]) => {
     flow.current?.push(messages)
@@ -182,11 +196,11 @@ export default function Dashboard() {
       const key = e.key.toLowerCase()
       if (key === '?') setHelp((h) => !h)
       else if (key === 'escape') setHelp(false)
-      else if (/^[1-9]$/.test(key) && TABS[Number(key) - 1]) setTab(TABS[Number(key) - 1].id)
+      else if (/^[1-9]$/.test(key) && tabs[Number(key) - 1]) setTab(tabs[Number(key) - 1].id)
       else if (tab !== 'live') return
-      else if (key === 'o') void toggleEngine()
-      else if (key === 't') void runStress()
-      else if ((key === 's' || key === 'd') && cardId) {
+      else if (key === 'o' && runsDemo) void toggleEngine()
+      else if (key === 't' && runsDemo) void runStress()
+      else if ((key === 's' || key === 'd') && cardId && demo) {
         const action = key === 's' ? api.swipe(cardId) : api.doubleSwipe(cardId)
         action
           .then((r) => {
@@ -200,7 +214,7 @@ export default function Dashboard() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cardId, toggleEngine, runStress, toast, tab, setTab])
+  }, [cardId, toggleEngine, runStress, toast, tabs, tab, setTab, demo, runsDemo])
 
   function toggleSound() {
     setSound((on) => {
@@ -227,14 +241,14 @@ export default function Dashboard() {
         onToggleSound={toggleSound}
         onHelp={() => setHelp(true)}
       />
-      <OutageBanner engine={engine} busy={engineBusy} onRecover={toggleEngine} />
+      <OutageBanner engine={engine} busy={engineBusy} onRecover={runsDemo ? toggleEngine : undefined} />
       {loadError && (
         <p role="alert" className="mb-6 rounded-md bg-paper px-4 py-3 text-sm text-decline">
           Can't reach the API. Start it with <code className="font-receipt">make run</code> and this page reconnects on
           its own.
         </p>
       )}
-      <TabBar tab={tab} onTab={setTab} />
+      <TabBar tabs={tabs} tab={tab} onTab={setTab} />
       <main id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {tab === 'reconciliation' ? (
           <ReconciliationTab />
@@ -251,8 +265,8 @@ export default function Dashboard() {
             />
             <div className="min-w-0">
               {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}
-              <MoneyFlow ref={flow} summary={summary} offline={offline} />
-              <div className="mt-6">
+              {bank && <MoneyFlow ref={flow} summary={summary} offline={offline} />}
+              <div className={bank ? 'mt-6' : ''}>
                 <ReceiptTape receipts={receipts} connected={connected} offline={offline} />
               </div>
             </div>
@@ -279,10 +293,11 @@ function Header(props: {
   onHelp: () => void
 }) {
   const [auto, setAuto] = useState<boolean | null>(null)
+  const { runsDemo } = useSession()
 
   useEffect(() => {
-    api.autoTraffic().then((r) => setAuto(r.enabled)).catch(() => {})
-  }, [])
+    if (runsDemo) api.autoTraffic().then((r) => setAuto(r.enabled)).catch(() => {})
+  }, [runsDemo])
 
   async function toggleAuto() {
     const r = await api.setAutoTraffic(!auto)
@@ -299,7 +314,8 @@ function Header(props: {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm">
-        <EngineSwitch engine={props.engine} busy={props.engineBusy} onToggle={props.onToggleEngine} />
+        <Account />
+        {runsDemo && <EngineSwitch engine={props.engine} busy={props.engineBusy} onToggle={props.onToggleEngine} />}
         {auto !== null && (
           <label className="flex cursor-pointer items-center gap-2">
             <button
@@ -337,6 +353,37 @@ function Header(props: {
   )
 }
 
+/** Who you are. In the demo, a menu to look through someone else's eyes. */
+function Account() {
+  const { session, demo, demoUsers, switchTo, signOut } = useSession()
+  if (!demo) {
+    return (
+      <span className="flex items-center gap-2">
+        {session.name}
+        <button onClick={() => void signOut()} className="rounded-md px-2 py-1 font-medium text-cobalt underline">
+          Sign out
+        </button>
+      </span>
+    )
+  }
+  return (
+    <label className="flex items-center gap-2">
+      Signed in as
+      <select
+        value={demoUsers.find((u) => u.name === session.name)?.email}
+        onChange={(e) => void switchTo(e.target.value).catch(() => {})}
+        className="rounded-md border border-rule bg-paper px-2 py-1.5 font-semibold"
+      >
+        {demoUsers.map((u) => (
+          <option key={u.email} value={u.email}>
+            {u.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 function Toasts({ toasts }: { toasts: Toast[] }) {
   const reduceMotion = useReducedMotion()
   return (
@@ -358,16 +405,18 @@ function Toasts({ toasts }: { toasts: Toast[] }) {
   )
 }
 
-const SHORTCUTS: [string, string][] = [
-  ['S', 'Swipe the selected card'],
-  ['D', 'Send the same swipe twice at once'],
-  ['O', 'Take the engine down, or bring it back'],
-  ['T', 'Run the 1,000-swipe stress test'],
-  ['1–2', 'Switch between Live and Reconciliation'],
-  ['?', 'Show or hide these shortcuts'],
+/** Key, what it does, and who has it: anyone, anyone in the demo, or the demo's bank admin. */
+const SHORTCUTS: [string, string, 'all' | 'demo' | 'runsDemo'][] = [
+  ['S', 'Swipe the selected card', 'demo'],
+  ['D', 'Send the same swipe twice at once', 'demo'],
+  ['O', 'Take the engine down, or bring it back', 'runsDemo'],
+  ['T', 'Run the 1,000-swipe stress test', 'runsDemo'],
+  ['1–2', 'Switch between Live and Reconciliation', 'runsDemo'],
+  ['?', 'Show or hide these shortcuts', 'all'],
 ]
 
 function ShortcutHelp({ onClose }: { onClose: () => void }) {
+  const access = useSession()
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-4" onClick={onClose}>
       <div
@@ -381,7 +430,7 @@ function ShortcutHelp({ onClose }: { onClose: () => void }) {
           Keyboard shortcuts
         </h2>
         <dl className="mt-4 space-y-2 text-sm">
-          {SHORTCUTS.map(([key, what]) => (
+          {SHORTCUTS.filter(([, , who]) => who === 'all' || access[who]).map(([key, what]) => (
             <div key={key} className="flex items-center gap-3">
               <dt>
                 <kbd className="inline-grid min-w-7 place-items-center rounded border border-rule bg-white px-1.5 py-0.5 font-receipt text-xs font-semibold shadow-[0_1px_0_var(--color-rule)]">

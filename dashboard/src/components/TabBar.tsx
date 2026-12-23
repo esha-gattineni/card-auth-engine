@@ -23,7 +23,9 @@ export function useTab(): [TabId, (tab: TabId) => void] {
   return [tab, open]
 }
 
-export function TabBar({ tab, onTab }: { tab: TabId; onTab: (tab: TabId) => void }) {
+type Tab = (typeof TABS)[number]
+
+export function TabBar({ tabs, tab, onTab }: { tabs: readonly Tab[]; tab: TabId; onTab: (tab: TabId) => void }) {
   // On a phone the bar scrolls sideways: keep the open tab in view
   useEffect(() => {
     document.getElementById(`tab-${tab}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -33,14 +35,14 @@ export function TabBar({ tab, onTab }: { tab: TabId; onTab: (tab: TabId) => void
     const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (step === 0) return
     e.preventDefault()
-    const next = TABS[(TABS.findIndex((t) => t.id === tab) + step + TABS.length) % TABS.length].id
+    const next = tabs[(tabs.findIndex((t) => t.id === tab) + step + tabs.length) % tabs.length].id
     onTab(next)
     document.getElementById(`tab-${next}`)?.focus()
   }
 
   return (
     <div role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="mb-8 flex gap-1 overflow-x-auto border-b border-rule">
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <button
           key={t.id}
           id={`tab-${t.id}`}
