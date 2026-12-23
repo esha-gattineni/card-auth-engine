@@ -3,6 +3,8 @@ package com.cardauth.engine.authorization;
 import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardRepository;
 import com.cardauth.engine.card.CardStatus;
+import com.cardauth.engine.card.ShadowRules;
+import com.cardauth.engine.authorization.AuthorizationRules.Usage;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,7 +30,9 @@ public class AuthorizationRepository {
             String last4,
             CardStatus status,
             CardControls controls,
-            String companyCurrency) {
+            String companyCurrency,
+            int controlsVersion,
+            ShadowRules shadow) {
     }
 
     /** An authorization's money state, read under a row lock for captures, reversals, refunds, expiry. */
@@ -73,7 +77,12 @@ public class AuthorizationRepository {
             DeclineReason engineDeclineReason,
             long uncoveredMinor,
             OffsetDateTime expiresAt,
-            OffsetDateTime createdAt) {
+            OffsetDateTime createdAt,
+            Integer controlsVersion,
+            Integer shadowVersion,
+            Boolean shadowApproved,
+            DeclineReason shadowDeclineReason,
+            String mandateHash) {
     }
 
     public record NewAuthorization(
@@ -89,10 +98,16 @@ public class AuthorizationRepository {
             String decidedBy,
             Boolean engineWouldApprove,
             DeclineReason engineDeclineReason,
-            long uncoveredMinor) {
+            long uncoveredMinor,
+            Integer controlsVersion,
+            ShadowResult shadow) {
 
         public static final String ISSUER = "issuer";
         public static final String NETWORK_STAND_IN = "network_stand_in";
+    }
+
+    /** What the shadow draft would have decided. */
+    public record ShadowResult(int version, boolean approved, DeclineReason declineReason) {
     }
 
     private final JdbcClient jdbc;
@@ -152,6 +167,8 @@ public class AuthorizationRepository {
         return jdbc.sql("""
                         SELECT c.id, c.company_id, c.cardholder_name, c.last4, c.status::text AS status,
                                cc.per_txn_limit_minor, cc.monthly_limit_minor, cc.allowed_mccs, cc.blocked_mccs,
+                               cc.velocity::text AS velocity, cc.version,
+                               cc.shadow_controls::text AS shadow_controls, cc.shadow_version, cc.shadow_started_at,
                                av.currency AS company_currency
                           FROM cards c
                           LEFT JOIN card_controls cc ON cc.card_id = c.id
@@ -167,8 +184,24 @@ public class AuthorizationRepository {
                         rs.getString("last4"),
                         CardStatus.fromDb(rs.getString("status")),
                         CardRepository.mapControls(rs),
-                        rs.getString("company_currency")))
+                        rs.getString("company_currency"),
+                        rs.getInt("version"),
+                        CardRepository.mapShadow(rs)))
                 .optional();
+    }
+
+    /** Approved swipes on the card in the last {@code windowMinutes}, and their total. Under the card lock. */
+    public Usage usage(UUID cardId, int windowMinutes) {
+        return jdbc.sql("""
+                        SELECT count(*) AS n, COALESCE(sum(amount_minor), 0)::bigint AS total
+                          FROM authorizations
+                         WHERE card_id = :cardId AND approved
+                           AND created_at > now() - make_interval(mins => :window)
+                        """)
+                .param("cardId", cardId)
+                .param("window", windowMinutes)
+                .query((rs, row) -> new Usage(rs.getLong("n"), rs.getLong("total")))
+                .single();
     }
 
     public long spentThisMonth(UUID cardId) {
@@ -187,14 +220,16 @@ public class AuthorizationRepository {
                              merchant_name, mcc, merchant_country,
                              approved, status, decline_reason, held_minor,
                              rules_evaluated, decision_ms, available_after_minor, expires_at,
-                             decided_by, engine_would_approve, engine_decline_reason, uncovered_minor)
+                             decided_by, engine_would_approve, engine_decline_reason, uncovered_minor,
+                             controls_version, shadow_version, shadow_approved, shadow_decline_reason)
                         VALUES
                             (:id, :networkAuthId, :cardId, :amount, :currency,
                              :merchantName, :mcc, :merchantCountry,
                              :approved, CAST(:status AS auth_status), :declineReason, :held,
                              CAST(:rules AS jsonb), :decisionMs, :availableAfter,
                              CASE WHEN :approved THEN now() + make_interval(days => :expiryDays) END,
-                             :decidedBy, :engineWouldApprove, :engineDeclineReason, :uncovered)
+                             :decidedBy, :engineWouldApprove, :engineDeclineReason, :uncovered,
+                             :controlsVersion, :shadowVersion, :shadowApproved, :shadowDeclineReason)
                         """)
                 .param("id", a.id())
                 .param("networkAuthId", r.networkAuthId())
@@ -216,6 +251,11 @@ public class AuthorizationRepository {
                 .param("engineWouldApprove", a.engineWouldApprove())
                 .param("engineDeclineReason", a.engineDeclineReason() == null ? null : a.engineDeclineReason().dbValue())
                 .param("uncovered", a.uncoveredMinor())
+                .param("controlsVersion", a.controlsVersion())
+                .param("shadowVersion", a.shadow() == null ? null : a.shadow().version())
+                .param("shadowApproved", a.shadow() == null ? null : a.shadow().approved())
+                .param("shadowDeclineReason", a.shadow() == null || a.shadow().declineReason() == null ? null
+                        : a.shadow().declineReason().dbValue())
                 .update();
     }
 
@@ -335,7 +375,8 @@ public class AuthorizationRepository {
                    a.held_minor, a.captured_minor, a.refunded_minor,
                    a.rules_evaluated::text AS rules_evaluated, a.decision_ms, a.available_after_minor,
                    a.decided_by, a.engine_would_approve, a.engine_decline_reason, a.uncovered_minor,
-                   a.expires_at, a.created_at
+                   a.expires_at, a.created_at, a.controls_version, a.shadow_version, a.shadow_approved,
+                   a.shadow_decline_reason, a.mandate_hash
               FROM authorizations a
               JOIN cards c ON c.id = a.card_id
               JOIN companies co ON co.id = c.company_id
@@ -421,7 +462,12 @@ public class AuthorizationRepository {
                 DeclineReason.fromDb(rs.getString("engine_decline_reason")),
                 rs.getLong("uncovered_minor"),
                 rs.getObject("expires_at", OffsetDateTime.class),
-                rs.getObject("created_at", OffsetDateTime.class));
+                rs.getObject("created_at", OffsetDateTime.class),
+                (Integer) rs.getObject("controls_version"),
+                (Integer) rs.getObject("shadow_version"),
+                (Boolean) rs.getObject("shadow_approved"),
+                DeclineReason.fromDb(rs.getString("shadow_decline_reason")),
+                rs.getString("mandate_hash"));
     }
 
     private JsonNode readJson(String text) {

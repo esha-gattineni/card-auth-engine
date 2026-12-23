@@ -195,8 +195,8 @@ class AuthorizationApiTest extends PostgresTestBase {
     private static String body(String networkId, UUID cardId, long cents, String mcc) {
         return """
                 {"network_auth_id": "%s", "card_id": "%s", "amount_minor": %d, "currency": "USD",
-                 "merchant": {"name": "Test Merchant", "mcc": "%s", "country": "US"}}
-                """.formatted(networkId, cardId, cents, mcc);
+                 "merchant": {"name": "Test Merchant %s", "mcc": "%s", "country": "US"}}
+                """.formatted(networkId, cardId, cents, networkId, mcc);
     }
 
     interface RequestFactory {

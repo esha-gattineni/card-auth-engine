@@ -51,8 +51,18 @@ public abstract class PostgresTestBase {
         return controls == null ? card : cardService.setControls(card.id(), controls);
     }
 
+    /**
+     * A swipe at its own merchant name, so the card-testing detector (which watches tiny swipes
+     * from many cards at one merchant) never links unrelated tests.
+     */
     protected static AuthorizationRequest swipe(UUID cardId, long cents, String mcc) {
+        String id = UUID.randomUUID().toString();
+        return new AuthorizationRequest("net_" + id, cardId, cents, "USD",
+                new AuthorizationRequest.Merchant("Test Merchant " + id.substring(0, 8), mcc, "US"));
+    }
+
+    protected static AuthorizationRequest swipeAt(UUID cardId, long cents, String mcc, String merchant) {
         return new AuthorizationRequest("net_" + UUID.randomUUID(), cardId, cents, "USD",
-                new AuthorizationRequest.Merchant("Test Merchant", mcc, "US"));
+                new AuthorizationRequest.Merchant(merchant, mcc, "US"));
     }
 }

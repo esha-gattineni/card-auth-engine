@@ -44,14 +44,24 @@ INSERT INTO cards (id, company_id, cardholder_name, last4, status) VALUES
 --   5734 software stores   5817 digital goods/SaaS   4511 airlines
 --   7011 hotels            5812 restaurants          5813 bars
 --   5411 grocery           7995 gambling             4121 taxis/rideshare
-INSERT INTO card_controls (card_id, per_txn_limit_minor, monthly_limit_minor, allowed_mccs, blocked_mccs) VALUES
+INSERT INTO card_controls (card_id, per_txn_limit_minor, monthly_limit_minor, allowed_mccs, blocked_mccs, velocity) VALUES
   -- Maya: software only, $200 per purchase, $500 a month
-  ('d0000000-0000-0000-0000-000000000001', 20000, 50000, ARRAY['5734','5817'], NULL),
-  -- Leo: travel and meals, $2,000 a month, no bars or gambling
-  ('d0000000-0000-0000-0000-000000000002', NULL, 200000, ARRAY['4511','7011','5812','4121'], ARRAY['5813','7995']),
+  ('d0000000-0000-0000-0000-000000000001', 20000, 50000, ARRAY['5734','5817'], NULL, NULL),
+  -- Leo: travel and meals, $2,000 a month, no bars or gambling, at most $1,000 in any 24 hours
+  ('d0000000-0000-0000-0000-000000000002', NULL, 200000, ARRAY['4511','7011','5812','4121'], ARRAY['5813','7995'],
+   '[{"window_minutes": 1440, "max_amount_minor": 100000}]'),
   -- Frozen card: rules don't matter, it gets declined first
-  ('d0000000-0000-0000-0000-000000000003', NULL, NULL, NULL, NULL),
+  ('d0000000-0000-0000-0000-000000000003', NULL, NULL, NULL, NULL, NULL),
   -- Sam: anything except gambling, but the company only has $40
-  ('d0000000-0000-0000-0000-000000000004', NULL, NULL, NULL, ARRAY['7995']);
+  ('d0000000-0000-0000-0000-000000000004', NULL, NULL, NULL, ARRAY['7995'], NULL);
+
+-- Version 1 of every card's rules (every later change adds a version; see docs/risk-rules.md)
+INSERT INTO card_control_versions (card_id, version, kind, controls, note)
+SELECT card_id, 1, 'live',
+       jsonb_strip_nulls(jsonb_build_object(
+         'per_txn_limit_minor', per_txn_limit_minor, 'monthly_limit_minor', monthly_limit_minor,
+         'allowed_mccs', allowed_mccs, 'blocked_mccs', blocked_mccs, 'velocity', velocity)),
+       'Demo data'
+  FROM card_controls;
 
 COMMIT;

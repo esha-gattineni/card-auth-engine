@@ -30,6 +30,22 @@ app:
     max-stress-count: ${SIMULATOR_MAX_STRESS:2000}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  # The AI copilot (LLM orchestration router). Leave COPILOT_URL empty to turn it off.
+  copilot:
+    base-url: ${COPILOT_URL:}
+    api-key: ${COPILOT_API_KEY:}
+    timeout-ms: ${COPILOT_TIMEOUT_MS:15000}
+    # Agent purchases wait for this check before the swipe, so it gets a tighter budget.
+    intent-timeout-ms: ${COPILOT_INTENT_TIMEOUT_MS:8000}
+
+  # Card-testing detection: bursts of tiny swipes. See docs/risk-rules.md.
+  risk:
+    card-testing-enabled: ${CARD_TESTING_ENABLED:true}
+    small-amount-minor: ${CARD_TESTING_SMALL_AMOUNT_MINOR:200}
+    window-minutes: ${CARD_TESTING_WINDOW_MINUTES:10}
+    card-attempts: ${CARD_TESTING_CARD_ATTEMPTS:5}
+    card-merchants: ${CARD_TESTING_CARD_MERCHANTS:3}
+    merchant-cards: ${CARD_TESTING_MERCHANT_CARDS:5}
 
 management:
   endpoints:

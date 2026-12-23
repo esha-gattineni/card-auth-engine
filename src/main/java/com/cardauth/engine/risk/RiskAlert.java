@@ -1,0 +1,13 @@
+package com.cardauth.engine.risk;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+/** Something the risk rules noticed, and what the engine did about it. */
+public record RiskAlert(UUID id, String kind, UUID cardId, String cardLast4, String cardholderName,
+                        UUID companyId, String merchantName, String detail, String action,
+                        OffsetDateTime createdAt) {
+
+    public static final String CARD = "card_testing_card";
+    public static final String MERCHANT = "card_testing_merchant";
+}
