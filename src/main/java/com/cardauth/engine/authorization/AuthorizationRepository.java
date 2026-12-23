@@ -81,8 +81,7 @@ public class AuthorizationRepository {
             Integer controlsVersion,
             Integer shadowVersion,
             Boolean shadowApproved,
-            DeclineReason shadowDeclineReason,
-            String mandateHash) {
+            DeclineReason shadowDeclineReason) {
     }
 
     public record NewAuthorization(
@@ -383,7 +382,7 @@ public class AuthorizationRepository {
                    a.rules_evaluated::text AS rules_evaluated, a.decision_ms, a.available_after_minor,
                    a.decided_by, a.engine_would_approve, a.engine_decline_reason, a.uncovered_minor,
                    a.expires_at, a.created_at, a.controls_version, a.shadow_version, a.shadow_approved,
-                   a.shadow_decline_reason, a.mandate_hash
+                   a.shadow_decline_reason
               FROM authorizations a
               JOIN cards c ON c.id = a.card_id
               JOIN companies co ON co.id = c.company_id
@@ -486,8 +485,7 @@ public class AuthorizationRepository {
                 (Integer) rs.getObject("controls_version"),
                 (Integer) rs.getObject("shadow_version"),
                 (Boolean) rs.getObject("shadow_approved"),
-                DeclineReason.fromDb(rs.getString("shadow_decline_reason")),
-                rs.getString("mandate_hash"));
+                DeclineReason.fromDb(rs.getString("shadow_decline_reason")));
     }
 
     private JsonNode readJson(String text) {

@@ -124,32 +124,4 @@ class RuleLabApiTest extends PostgresTestBase {
         mvc.perform(get("/cards/{id}/shadow-report", card.id())).andExpect(status().isNotFound());
         mvc.perform(post("/cards/{id}/shadow-controls/promote", card.id())).andExpect(status().isConflict());
     }
-
-    @Test
-    void backtestReplaysHistoryAgainstADraftWithoutChangingAnything() throws Exception {
-        Card card = newCard(newCompany(1_000_000), null);
-        for (long cents : new long[] {4_000, 4_000, 4_000, 30_000}) {
-            authorizations.authorize(swipe(card.id(), cents, "5812"));
-        }
-        authorizations.authorize(swipe(card.id(), 2_000, "5813"));
-
-        mvc.perform(post("/cards/{id}/backtest", card.id()).contentType(APPLICATION_JSON).content("""
-                        {"days": 7, "controls": {"monthly_limit_minor": 10000, "blocked_mccs": ["5813"]}}
-                        """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.swipes").value(5))
-                .andExpect(jsonPath("$.current.approved").value(5))
-                .andExpect(jsonPath("$.draft.approved").value(2))
-                .andExpect(jsonPath("$.newly_declined").value(3))
-                .andExpect(jsonPath("$.newly_declined_minor").value(36000))
-                .andExpect(jsonPath("$.draft_declines_by_reason.over_monthly_limit").value(2))
-                .andExpect(jsonPath("$.draft_declines_by_reason.merchant_category_blocked").value(1))
-                .andExpect(jsonPath("$.changes.length()").value(3))
-                .andExpect(jsonPath("$.assumptions.length()").value(3));
-
-        // Nothing changed on the card
-        assertThat(cardService.get(card.id()).controlsVersion()).isEqualTo(1);
-        mvc.perform(post("/cards/{id}/backtest", card.id()).contentType(APPLICATION_JSON)
-                .content("{\"days\": 400, \"controls\": {}}")).andExpect(status().isBadRequest());
-    }
 }

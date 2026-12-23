@@ -3,7 +3,6 @@ import { api, type Card, type CompanySummary, type DoubleSwipeResult, type Simul
 import { DECLINE_LABELS, mccLabel, money, velocityText } from '../lib/format'
 import { RulesEditor } from './RulesEditor'
 import { ShadowStatus } from './RuleLab'
-import { AgentPanel } from './AgentPanel'
 
 interface Props {
   companies: CompanySummary[]
@@ -13,12 +12,10 @@ interface Props {
   cardId: string | null
   onCard: (id: string) => void
   refresh: () => void
-  /** Bumped when an agent approval changes, so the agent panel re-reads. */
-  approvalVersion?: number
 }
 
 /** Left column: pick a company and card, see the money, and swipe. */
-export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCard, refresh, approvalVersion }: Props) {
+export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCard, refresh }: Props) {
   const company = companies.find((c) => c.id === companyId)
   const card = cards.find((c) => c.id === cardId)
 
@@ -30,7 +27,6 @@ export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCa
       {card && <CardFace card={card} />}
       {card && <CardRules card={card} refresh={refresh} />}
       {card && <SwipeActions card={card} refresh={refresh} />}
-      {companyId && <AgentPanel companyId={companyId} refresh={refresh} approvalVersion={approvalVersion} />}
     </section>
   )
 }

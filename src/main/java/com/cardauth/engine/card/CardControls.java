@@ -44,11 +44,6 @@ public record CardControls(
         return new CardControls(perTxnLimitMinor, monthlyLimitMinor, allowedMccs, blockedMccs, limits);
     }
 
-    /** The longest velocity window, or 0 if there are none. */
-    public int longestVelocityWindowMinutes() {
-        return velocity == null ? 0 : velocity.stream().mapToInt(VelocityLimit::windowMinutes).max().orElse(0);
-    }
-
     private static List<VelocityLimit> cleanVelocity(List<VelocityLimit> limits) {
         if (limits == null || limits.isEmpty()) {
             return null;

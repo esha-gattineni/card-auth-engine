@@ -6,14 +6,8 @@ import com.cardauth.engine.card.CardControls;
 import com.cardauth.engine.card.CardService;
 import com.cardauth.engine.card.ShadowRules;
 import com.cardauth.engine.error.ApiException;
-import com.cardauth.engine.rules.Backtester.PastSwipe;
-import com.cardauth.engine.rules.Backtester.Report;
 import com.cardauth.engine.rules.RuleLabRepository.ShadowRow;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.time.YearMonth;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Safe rule changes: see what a draft would do before it can decline anyone.
- * Backtest replays history; shadow mode runs the draft on live swipes.
+ * Shadow mode runs the draft on live swipes.
  */
 @Service
 public class RuleLabService {
 
-    public static final int MAX_BACKTEST_DAYS = 90;
-    public static final int MAX_BACKTEST_SWIPES = 20_000;
     private static final int SHADOW_SCAN_LIMIT = 10_000;
     private static final int SHADOW_LISTED = 50;
 
@@ -41,25 +33,6 @@ public class RuleLabService {
     public RuleLabService(CardService cards, RuleLabRepository lab) {
         this.cards = cards;
         this.lab = lab;
-    }
-
-    @Transactional(readOnly = true)
-    public Report backtest(UUID cardId, CardControls draft, Integer days) {
-        int window = days == null ? 30 : days;
-        if (window < 1 || window > MAX_BACKTEST_DAYS) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_backtest_window",
-                    "days must be between 1 and " + MAX_BACKTEST_DAYS);
-        }
-        cards.get(cardId); // 404 if missing
-        Instant to = Instant.now();
-        Instant from = to.minus(Duration.ofDays(window));
-        // Seed totals with what came just before the window: the rest of that month, and the
-        // longest velocity window.
-        Instant monthStart = YearMonth.from(from.atZone(ZoneOffset.UTC)).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant();
-        Instant velocityStart = from.minus(Duration.ofMinutes(draft == null ? 0 : draft.longestVelocityWindowMinutes()));
-        Instant seedFrom = monthStart.isBefore(velocityStart) ? monthStart : velocityStart;
-        List<PastSwipe> history = lab.history(cardId, seedFrom, from, MAX_BACKTEST_SWIPES);
-        return Backtester.run(draft, history, from, to);
     }
 
     public record ShadowChange(UUID authorizationId, OffsetDateTime at, String merchantName, String mcc,

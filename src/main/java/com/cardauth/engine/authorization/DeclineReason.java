@@ -17,7 +17,7 @@ public enum DeclineReason {
     INSUFFICIENT_FUNDS,
     /** Declined by the card network's backup rules while our engine was down. */
     STAND_IN_DECLINED,
-    /** An AI agent's card: the swipe is outside what its human-given mandate allows. */
+    /** No longer used. Kept so decisions from when agent cards existed can still be read. */
     OUTSIDE_AGENT_MANDATE;
 
     @JsonValue
