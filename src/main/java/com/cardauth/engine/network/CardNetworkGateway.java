@@ -9,21 +9,23 @@ import com.cardauth.engine.authorization.EngineAvailability;
 import com.cardauth.engine.authorization.EngineAvailability.EngineOfflineException;
 import com.cardauth.engine.authorization.ReusedPaymentIds;
 import com.cardauth.engine.authorization.StandInAdvice;
+import com.cardauth.engine.error.ApiException;
 import com.cardauth.engine.events.LiveEvents;
 import com.cardauth.engine.events.SwipeEvent;
+import com.cardauth.engine.network.StandInQueue.Queued;
 import com.cardauth.engine.network.StandInRules.StandInDecision;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
@@ -31,7 +33,7 @@ import org.springframework.stereotype.Service;
  *
  * <p>Normally it just forwards a swipe to our engine. If the engine doesn't answer, it
  * stands in: decides with {@link StandInRules}, answers the merchant straight away, and
- * keeps the decision in a queue. When the engine comes back, it sends every queued
+ * keeps the decision in a durable {@link StandInQueue}. When the engine comes back, it sends every queued
  * decision as an "advice" and builds the catch-up report.
  */
 @Service
@@ -52,13 +54,6 @@ public class CardNetworkGateway {
     public record StandInResult(boolean approved, String reason, int queuedAdvices) {
     }
 
-    /** One decision waiting in the network's queue for our engine to come back. */
-    private record Queued(StandInAdvice advice, CardInfo card, OffsetDateTime decidedAt) {
-    }
-
-    private record CardInfo(UUID id, String last4, String cardholderName, UUID companyId) {
-    }
-
     /** What happened to each queued decision when we caught up. */
     public record Synced(StandInAdvice advice, AdviceResult result) {
     }
@@ -69,17 +64,16 @@ public class CardNetworkGateway {
     private final AuthorizationService engine;
     private final EngineAvailability availability;
     private final LiveEvents events;
-    private final JdbcClient jdbc;
     private final ReusedPaymentIds reusedIds;
-    private final Map<String, Queued> queue = new LinkedHashMap<>();
+    private final StandInQueue queue;
     private volatile Reconciliation lastReconciliation;
 
     public CardNetworkGateway(AuthorizationService engine, EngineAvailability availability,
-                              LiveEvents events, JdbcClient jdbc, ReusedPaymentIds reusedIds) {
+                              LiveEvents events, StandInQueue queue, ReusedPaymentIds reusedIds) {
         this.engine = engine;
         this.availability = availability;
         this.events = events;
-        this.jdbc = jdbc;
+        this.queue = queue;
         this.reusedIds = reusedIds;
     }
 
@@ -96,29 +90,19 @@ public class CardNetworkGateway {
 
     private StandInResult standIn(AuthorizationRequest request) {
         long started = System.nanoTime();
-        Optional<CardInfo> card = cardInfo(request.cardId());
-        if (card.isEmpty()) {
+        if (!queue.cardExists(request.cardId())) {
             return new StandInResult(false, "Unknown card", queueSize());
         }
-        Queued queued;
-        boolean isNew;
-        synchronized (queue) {
-            Queued existing = queue.get(request.networkAuthId());
-            isNew = existing == null;
-            if (isNew) {
-                StandInDecision decision = StandInRules.decide(request);
-                queued = new Queued(new StandInAdvice(request, decision.approved(), decision.reason()),
-                        card.get(), OffsetDateTime.now());
-                queue.put(request.networkAuthId(), queued);
-            } else {
-                queued = existing; // sent again: same answer, if it's really the same swipe
-            }
-        }
-        if (!isNew) {
-            reusedIds.requireSamePayment(queued.advice().request(), request, ReusedPaymentIds.Refused.PAYMENT);
-        } else {
+        StandInDecision decision = StandInRules.decide(request);
+        // Saved before the merchant hears the answer: a yes nobody remembers is lost money
+        boolean isNew = queue.add(new StandInAdvice(request, decision.approved(), decision.reason()));
+        Queued queued = queue.find(request.networkAuthId()).orElseThrow();
+        if (isNew) {
             publishStandIn(queued, millisSince(started));
             publishStatus();
+        } else {
+            // Sent again: same answer, if it's really the same swipe
+            reusedIds.requireSamePayment(queued.advice().request(), request, ReusedPaymentIds.Refused.PAYMENT);
         }
         return new StandInResult(queued.advice().approved(), queued.advice().standInReason(), queueSize());
     }
@@ -138,13 +122,30 @@ public class CardNetworkGateway {
     public CatchUp bringEngineBack() {
         OffsetDateTime since = availability.offlineSince();
         availability.bringOnline();
+        return catchUp(since);
+    }
 
-        List<Queued> pending;
-        synchronized (queue) {
-            pending = new ArrayList<>(queue.values());
-            queue.clear();
+    /** After a crash or restart: decisions from before it are still waiting in the database. */
+    @EventListener(ApplicationReadyEvent.class)
+    public void recoverAfterRestart() {
+        catchUpOnLeftovers();
+    }
+
+    /** Retries what an earlier catch-up couldn't record, and any swipe that slipped in as it finished. */
+    @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
+    void catchUpOnLeftovers() {
+        if (availability.isOnline() && queue.size() > 0) {
+            catchUp(null);
         }
+    }
 
+    /**
+     * Sends every waiting decision to the engine. Safe to stop anywhere and run again, even on two
+     * servers at once: the engine records each payment id once, and each one is counted once.
+     */
+    private synchronized CatchUp catchUp(OffsetDateTime offlineSince) {
+        List<Queued> pending = queue.pending();
+        OffsetDateTime since = offlineSince == null && !pending.isEmpty() ? pending.get(0).decidedAt() : offlineSince;
         List<Synced> synced = new ArrayList<>();
         List<Reconciliation.Mismatch> mismatches = new ArrayList<>();
         Map<String, Integer> reasons = new TreeMap<>();
@@ -159,9 +160,20 @@ public class CardNetworkGateway {
             AdviceResult r;
             try {
                 r = engine.recordAdvice(q.advice());
+            } catch (ApiException e) {
+                // The engine understood and said no. Trying again won't help; a person has to look.
+                log.warn("Stand-in advice {} can't be recorded: {}", q.networkAuthId(), e.getMessage());
+                if (queue.markFailed(q.networkAuthId(), e.getMessage())) {
+                    failed++;
+                }
+                continue;
             } catch (RuntimeException e) {
-                log.warn("Couldn't record stand-in advice {}: {}", q.advice().request().networkAuthId(), e.getMessage());
-                failed++;
+                log.warn("Stand-in advice {} not recorded yet, will retry: {}", q.networkAuthId(), e.getMessage());
+                queue.markForRetry(q.networkAuthId(), e.getMessage());
+                continue;
+            }
+            // A crash right here is fine: it's sent again and the engine gives the same result
+            if (!queue.markRecorded(q.networkAuthId())) {
                 continue;
             }
             synced.add(new Synced(q.advice(), r));
@@ -207,9 +219,7 @@ public class CardNetworkGateway {
     }
 
     public int queueSize() {
-        synchronized (queue) {
-            return queue.size();
-        }
+        return queue.size();
     }
 
     // ---- helpers ------------------------------------------------------------
@@ -228,17 +238,6 @@ public class CardNetworkGateway {
                 q.card().companyId(), r.merchant().name(), r.merchant().mcc(), r.amountMinor(), r.currency(),
                 approved, approved ? null : DeclineReason.STAND_IN_DECLINED, null, decisionMs, null,
                 q.decidedAt(), NETWORK_STAND_IN, null, null, null));
-    }
-
-    private Optional<CardInfo> cardInfo(UUID cardId) {
-        return jdbc.sql("SELECT id, last4, cardholder_name, company_id FROM cards WHERE id = :id")
-                .param("id", cardId)
-                .query((rs, row) -> new CardInfo(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("last4"),
-                        rs.getString("cardholder_name"),
-                        rs.getObject("company_id", UUID.class)))
-                .optional();
     }
 
     private static BigDecimal millisSince(long startNanos) {

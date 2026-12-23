@@ -17,10 +17,12 @@ import com.cardauth.engine.authorization.ClearingService;
 import com.cardauth.engine.authorization.DeclineReason;
 import com.cardauth.engine.authorization.EngineAvailability;
 import com.cardauth.engine.authorization.HoldExpiryJob;
+import com.cardauth.engine.authorization.ReusedPaymentIds;
 import com.cardauth.engine.authorization.StandInAdvice;
 import com.cardauth.engine.card.Card;
 import com.cardauth.engine.card.CardStatus;
 import com.cardauth.engine.error.ApiException;
+import com.cardauth.engine.events.LiveEvents;
 import com.cardauth.engine.ledger.Balances;
 import com.cardauth.engine.ledger.LedgerService;
 import com.cardauth.engine.network.CardNetworkGateway.NetworkResult;
@@ -44,6 +46,15 @@ class StandInTest extends PostgresTestBase {
 
     @Autowired
     EngineAvailability availability;
+
+    @Autowired
+    StandInQueue queue;
+
+    @Autowired
+    LiveEvents events;
+
+    @Autowired
+    ReusedPaymentIds reusedIds;
 
     @Autowired
     AuthorizationService engine;
@@ -195,6 +206,61 @@ class StandInTest extends PostgresTestBase {
         network.send(request);
 
         assertThat(network.queueSize()).isEqualTo(1);
+    }
+
+    /** A new gateway has none of the old one's memory, just like a server that was restarted. */
+    @Test
+    void approvalsFromBeforeACrashAreRecordedAfterTheRestart() {
+        UUID company = newCompany(10_000);
+        AuthorizationRequest request = swipe(newCard(company, null).id(), 6_000, "5812");
+        network.takeEngineDown();
+        assertThat(network.send(request).approved()).isTrue();
+
+        availability.bringOnline(); // a restarted server starts out online
+        CardNetworkGateway restarted = new CardNetworkGateway(engine, availability, events, queue, reusedIds);
+        restarted.recoverAfterRestart();
+        restarted.recoverAfterRestart(); // and crashing during recovery changes nothing
+
+        assertThat(companyService.balance(company)).isEqualTo(new Balances(4_000, 6_000, "USD"));
+        assertThat(restarted.queueSize()).isZero();
+        assertThat(restarted.status().lastReconciliation().synced()).isEqualTo(1);
+        assertThat(ledger.health().healthy()).isTrue();
+    }
+
+    @Test
+    void aCrashBetweenRecordingAndTickingOffDoesNotHoldTheMoneyTwice() {
+        UUID company = newCompany(10_000);
+        AuthorizationRequest request = swipe(newCard(company, null).id(), 6_000, "5812");
+        network.takeEngineDown();
+        network.send(request);
+        engine.recordAdvice(new StandInAdvice(request, true, null)); // recorded, then the server died
+
+        network.bringEngineBack();
+
+        assertThat(companyService.balance(company)).isEqualTo(new Balances(4_000, 6_000, "USD"));
+        assertThat(network.queueSize()).isZero();
+    }
+
+    @Test
+    void aTemporaryFailureStaysQueuedAndIsRetried() {
+        UUID company = newCompany(10_000);
+        AuthorizationRequest request = swipe(newCard(company, null).id(), 6_000, "5812");
+        network.takeEngineDown();
+        network.send(request);
+        jdbc.execute("ALTER TABLE authorizations ADD CONSTRAINT broken CHECK (network_auth_id <> '"
+                + request.networkAuthId() + "')");
+        try {
+            assertThat(network.bringEngineBack().report().synced()).isZero();
+            assertThat(network.queueSize()).isEqualTo(1);
+            assertThat(companyService.balance(company)).isEqualTo(new Balances(10_000, 0, "USD")); // all or nothing
+        } finally {
+            jdbc.execute("ALTER TABLE authorizations DROP CONSTRAINT broken");
+        }
+
+        network.catchUpOnLeftovers();
+
+        assertThat(network.queueSize()).isZero();
+        assertThat(companyService.balance(company)).isEqualTo(new Balances(4_000, 6_000, "USD"));
     }
 
     @Test
