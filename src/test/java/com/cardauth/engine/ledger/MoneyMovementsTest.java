@@ -69,6 +69,16 @@ class MoneyMovementsTest {
     }
 
     @Test
+    void aClearingCorrectionGoesEitherWayButIsNeverZero() {
+        assertThat(MoneyMovements.clearingCorrection(acme, settlement, usd(600), authId).entries()).containsExactly(
+                new LedgerEntry(acme.available(), -600), new LedgerEntry(settlement, 600));
+        assertThat(MoneyMovements.clearingCorrection(acme, settlement, usd(-600), authId).entries()).containsExactly(
+                new LedgerEntry(acme.available(), 600), new LedgerEntry(settlement, -600));
+        assertThatThrownBy(() -> MoneyMovements.clearingCorrection(acme, settlement, usd(0), authId))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void refundReturnsMoneyToAvailable() {
         LedgerTransaction txn = MoneyMovements.refund(acme, settlement, usd(2_000), authId);
 

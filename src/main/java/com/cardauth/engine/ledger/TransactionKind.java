@@ -6,7 +6,8 @@ public enum TransactionKind {
     AUTH_HOLD("auth_hold"),
     HOLD_RELEASE("hold_release"),
     CAPTURE("capture"),
-    REFUND("refund");
+    REFUND("refund"),
+    CLEARING_CORRECTION("clearing_correction");
 
     private final String dbValue;
 

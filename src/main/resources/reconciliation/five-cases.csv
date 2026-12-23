@@ -1,0 +1,8 @@
+HEADER,{date},{cutoff}
+clr-{tag}-ok,auth-{tag}-ok,5000
+clr-{tag}-unmatched,auth-{tag}-unknown,4200
+clr-{tag}-twice,auth-{tag}-twice,6000
+clr-{tag}-twice,auth-{tag}-twice,6000
+clr-{tag}-amount,auth-{tag}-amount,12000
+clr-{tag}-reversed,auth-{tag}-reversed,7500
+TRAILER,6,40700

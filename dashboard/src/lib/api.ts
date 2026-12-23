@@ -231,6 +231,45 @@ export interface LedgerSummary {
   stand_in_exposure_minor: number
 }
 
+export type DiscrepancyKind =
+  | 'missing_clearing'
+  | 'unmatched_presentment'
+  | 'duplicate_presentment'
+  | 'amount_mismatch'
+  | 'reversal_clearing_conflict'
+
+/** Something the network's clearing file and our books disagree on. */
+export interface Discrepancy {
+  id: string
+  kind: DiscrepancyKind
+  clearing_id?: string
+  network_auth_id: string
+  approved_minor?: number
+  presented_minor?: number
+  booked_minor: number
+  explanation: string
+  can_correct_books: boolean
+  resolved_by?: string
+  resolution_note?: string
+  resolved_at?: string
+  books_action?: 'none' | 'hold_released' | 'charge_recorded' | 'charge_corrected'
+  correction_minor?: number
+  ledger_transaction_ids: string[]
+}
+
+/** One clearing file compared with our books. */
+export interface ReconciliationRun {
+  id: string
+  business_date: string
+  cutoff: string
+  presentments: number
+  presented_minor: number
+  matched: number
+  open_discrepancies: number
+  created_at: string
+  discrepancies?: Discrepancy[]
+}
+
 export interface AuthorizationResponse {
   authorization_id: string
   approved: boolean
@@ -301,7 +340,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function call(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(API_URL + path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
@@ -316,7 +355,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(message, res.status)
   }
-  return res.json() as Promise<T>
+  return res
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await call(path, init)).json() as Promise<T>
 }
 
 const send = <T>(method: string, path: string, body?: unknown, headers?: Record<string, string>) =>
@@ -351,6 +394,14 @@ export const api = {
   rollback: (cardId: string, version: number) => send<Card>('POST', `/cards/${cardId}/controls/versions/${version}/rollback`),
   riskAlerts: (companyId?: string) =>
     request<RiskAlert[]>(`/risk/alerts?limit=20${companyId ? `&company_id=${companyId}` : ''}`),
+  clearingFile: async () => (await call('/simulator/clearing-file')).text(),
+  exampleClearingFile: async () => (await call('/simulator/reconciliation-examples', { method: 'POST' })).text(),
+  reconcile: (file: string) =>
+    request<ReconciliationRun>('/reconciliation/files', { method: 'POST', body: file, headers: { 'Content-Type': 'text/csv' } }),
+  reconciliationRuns: () => request<ReconciliationRun[]>('/reconciliation/runs'),
+  reconciliationRun: (id: string) => request<ReconciliationRun>(`/reconciliation/runs/${id}`),
+  resolveDiscrepancy: (id: string, by: string, note: string, correctBooks: boolean) =>
+    send<ReconciliationRun>('POST', `/reconciliation/discrepancies/${id}/resolve`, { by, note, correct_books: correctBooks }),
   cardTestingAttack: () => send<AttackResult>('POST', '/simulator/card-testing-attack'),
 }
 

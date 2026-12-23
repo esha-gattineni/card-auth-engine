@@ -19,6 +19,8 @@ import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -91,14 +93,8 @@ public class ClearingService {
                     "Authorization is " + auth.status().dbValue() + " and can't be captured");
         }
 
-        // Integer math only: amount * (100 + 20) / 100, rounded down
-        long maxTotal = Math.multiplyExact(auth.amountMinor(), 100L + properties.overcapturePercent()) / 100;
         long capturedAfter = Math.addExact(auth.capturedMinor(), amountMinor);
-        if (capturedAfter > maxTotal) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "over_capture_limit",
-                    "Capture would exceed " + (100 + properties.overcapturePercent())
-                            + "% of the authorized amount (max " + Money.of(maxTotal, auth.currency()) + " in total)");
-        }
+        requireWithinCaptureLimit(auth, capturedAfter);
 
         long fromHold = Math.min(amountMinor, auth.heldMinor());
         long extra = amountMinor - fromHold; // e.g. the tip above the hold
@@ -126,6 +122,49 @@ public class ClearingService {
                 ClearingTable.CAPTURES, authorizationId, networkCaptureId, amountMinor, ledgerTxn);
         return new ClearingResponse(captureId, authorizationId, amountMinor, status,
                 heldAfter, capturedAfter, auth.refundedMinor());
+    }
+
+    private void requireWithinCaptureLimit(AuthorizationRecord auth, long capturedAfter) {
+        // Integer math only: amount * (100 + 20) / 100, rounded down
+        long maxTotal = Math.multiplyExact(auth.amountMinor(), 100L + properties.overcapturePercent()) / 100;
+        if (capturedAfter > maxTotal) {
+            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "over_capture_limit",
+                    "Capture would exceed " + (100 + properties.overcapturePercent())
+                            + "% of the authorized amount (max " + Money.of(maxTotal, auth.currency()) + " in total)");
+        }
+    }
+
+    // ---- corrections after reconciliation -------------------------------
+
+    /** Locks the authorization until the caller's transaction ends. True if it still holds money. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean lockAndCheckOpen(UUID authorizationId) {
+        return lock(authorizationId).status().isOpen();
+    }
+
+    /**
+     * Changes what an authorization was charged by adding a new ledger entry; the old ones stay.
+     * Only for a person resolving a reconciliation discrepancy.
+     *
+     * @param changeMinor positive to charge more, negative to give back
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void correctCharge(UUID authorizationId, long changeMinor) {
+        AuthorizationRecord auth = lock(authorizationId);
+        long capturedAfter = Math.addExact(auth.capturedMinor(), changeMinor);
+        if (changeMinor > 0) {
+            requireWithinCaptureLimit(auth, capturedAfter);
+        }
+        if (capturedAfter < auth.refundedMinor()) {
+            throw new ApiException(HttpStatus.CONFLICT, "already_refunded",
+                    "Part of this charge was already refunded, so it can't be given back again");
+        }
+        ledger.post(MoneyMovements.clearingCorrection(
+                accounts(auth), ledger.networkSettlement(), money(changeMinor, auth), authorizationId));
+        AuthStatus status = auth.status().isOpen() ? auth.status()
+                : capturedAfter == 0 ? AuthStatus.REVERSED : AuthStatus.CAPTURED;
+        authorizations.updateMoney(authorizationId, status, auth.heldMinor(), capturedAfter,
+                auth.refundedMinor(), auth.uncoveredMinor());
     }
 
     // ---- reversal -------------------------------------------------------
@@ -241,7 +280,7 @@ public class ClearingService {
     }
 
     private void publish(String kind, ClearingResponse result) {
-        authorizations.findView(result.authorizationId()).ifPresent(view -> events.publish(kind, new SwipeEvent(
+        authorizations.findView(result.authorizationId()).ifPresent(view -> events.publishAfterCommit(kind, new SwipeEvent(
                 kind, view.id(), view.networkAuthId(), view.cardId(), view.cardLast4(), view.cardholderName(),
                 view.companyId(), view.merchantName(), view.mcc(), result.amountMinor(), view.currency(),
                 view.approved(), view.declineReason(), result.status(), view.decisionMs(),
