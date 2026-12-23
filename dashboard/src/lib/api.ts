@@ -277,6 +277,118 @@ export interface LedgerSummary {
   companies_held_minor: number
   network_settlement_minor: number
   stand_in_exposure_minor: number
+  payments_in_transit_minor: number
+  external_bank_minor: number
+  dispute_credits_minor: number
+}
+
+/** A supplier paid by bank transfer. */
+export interface Payee {
+  id: string
+  name: string
+  routing_number: string
+  account_last4: string
+}
+
+export type PaymentStatus = 'pending_approval' | 'processing' | 'settled' | 'rejected' | 'returned'
+
+export interface BankPayment {
+  id: string
+  company_id: string
+  payee_id: string
+  payee_name: string
+  payee_account_last4: string
+  amount_minor: number
+  memo?: string
+  status: PaymentStatus
+  needs_approval: boolean
+  created_by: string
+  decided_by?: string
+  return_code?: string
+  created_at: string
+}
+
+export type DisputeReason = 'fraud' | 'duplicate' | 'not_received' | 'not_as_described' | 'wrong_amount'
+export type DisputeStatus = 'waiting_for_merchant' | 'under_review' | 'won' | 'lost'
+
+export interface Dispute {
+  id: string
+  authorization_id: string
+  company_id: string
+  merchant_name: string
+  card_last4: string
+  cardholder_name: string
+  amount_minor: number
+  reason: DisputeReason
+  note?: string
+  status: DisputeStatus
+  merchant_evidence?: string
+  respond_by: string
+  resolution?: string
+  unrecovered_minor: number
+  created_at: string
+}
+
+export interface DisputableCharge {
+  authorization_id: string
+  merchant_name: string
+  mcc: string
+  card_last4: string
+  cardholder_name: string
+  charged_minor: number
+  disputable_minor: number
+  created_at: string
+}
+
+export type BreakKind = 'missing_from_file' | 'missing_from_ledger' | 'amount_mismatch' | 'duplicate_in_file'
+
+export interface SettlementBreak {
+  id: string
+  kind: BreakKind
+  line_type: 'charge' | 'refund' | 'chargeback'
+  network_id: string
+  file_minor?: number
+  our_minor?: number
+  resolved_by?: string
+  resolution?: string
+}
+
+/** The network's file for a day, compared with our books. */
+export interface SettlementRun {
+  id: string
+  business_date: string
+  cutoff: string
+  file_lines: number
+  file_total_minor: number
+  our_lines: number
+  our_total_minor: number
+  matched: number
+  open_breaks: number
+  created_at: string
+  breaks?: SettlementBreak[]
+}
+
+export interface StatementLine {
+  at: string
+  kind: string
+  description: string
+  detail?: string
+  amount_minor: number
+  balance_minor: number
+}
+
+export interface Statement {
+  company_name: string
+  month: string
+  first_month: string
+  opening_minor: number
+  money_in_minor: number
+  money_out_minor: number
+  closing_minor: number
+  matches_ledger: boolean
+  card_spend: { mcc: string; amount_minor: number; charges: number }[]
+  lines_total: number
+  lines: StatementLine[]
 }
 
 export interface AuthorizationResponse {
@@ -422,7 +534,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function call(path: string, init?: RequestInit): Promise<Response> {
   const res = await fetch(API_URL + path, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
@@ -437,7 +549,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new ApiError(message, res.status)
   }
-  return res.json() as Promise<T>
+  return res
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await call(path, init)).json() as Promise<T>
 }
 
 const send = <T>(method: string, path: string, body?: unknown, headers?: Record<string, string>) =>
@@ -490,6 +606,39 @@ export const api = {
   rollback: (cardId: string, version: number) => send<Card>('POST', `/cards/${cardId}/controls/versions/${version}/rollback`),
   riskAlerts: (companyId?: string) =>
     request<RiskAlert[]>(`/risk/alerts?limit=20${companyId ? `&company_id=${companyId}` : ''}`),
+  payees: (companyId: string) => request<Payee[]>(`/companies/${companyId}/payees`),
+  addPayee: (companyId: string, payee: { name: string; routing_number: string; account_number: string }) =>
+    send<Payee>('POST', `/companies/${companyId}/payees`, payee),
+  bankPayments: (companyId: string) =>
+    request<{ approval_above_minor: number; payments: BankPayment[] }>(`/companies/${companyId}/bank-payments`),
+  /** The key stays the same when a failed request is retried, so the supplier is never paid twice. */
+  createBankPayment: (
+    companyId: string,
+    payment: { payee_id: string; amount_minor: number; memo?: string; created_by: string },
+    idempotencyKey: string,
+  ) => send<BankPayment>('POST', `/companies/${companyId}/bank-payments`, payment, { 'Idempotency-Key': idempotencyKey }),
+  decideBankPayment: (id: string, decision: 'approve' | 'reject', by: string) =>
+    send<BankPayment>('POST', `/bank-payments/${id}/${decision}`, { by }),
+  returnBankPayment: (id: string) => send<BankPayment>('POST', `/network/bank-payments/${id}/returns`, { code: 'R02' }),
+  disputes: (companyId: string) => request<Dispute[]>(`/companies/${companyId}/disputes`),
+  disputableCharges: (companyId: string) => request<DisputableCharge[]>(`/companies/${companyId}/disputable-charges`),
+  openDispute: (authorizationId: string, body: { reason: DisputeReason; amount_minor?: number; note?: string }) =>
+    send<Dispute>('POST', `/authorizations/${authorizationId}/disputes`, body),
+  merchantAnswers: (disputeId: string, evidence: string) =>
+    send<Dispute>('POST', `/network/disputes/${disputeId}/evidence`, { evidence }),
+  decideDispute: (disputeId: string, outcome: 'won' | 'lost') =>
+    send<Dispute>('POST', `/network/disputes/${disputeId}/decision`, { outcome }),
+  simulateSettlementFile: async (withMistakes: boolean) =>
+    (await call(`/simulator/settlement-file?with_mistakes=${withMistakes}`)).text(),
+  processSettlementFile: (text: string) =>
+    request<SettlementRun>('/settlement/files', { method: 'POST', body: text, headers: { 'Content-Type': 'text/csv' } }),
+  settlementRuns: () => request<SettlementRun[]>('/settlement/runs'),
+  settlementRun: (id: string) => request<SettlementRun>(`/settlement/runs/${id}`),
+  resolveBreak: (id: string, by: string, resolution: string) =>
+    send<SettlementRun>('POST', `/settlement/breaks/${id}/resolve`, { by, resolution }),
+  statement: (companyId: string, month?: string) =>
+    request<Statement>(`/companies/${companyId}/statement${month ? `?month=${month}` : ''}`),
+  statementCsvUrl: (companyId: string, month: string) => `${API_URL}/companies/${companyId}/statement.csv?month=${month}`,
   cardTestingAttack: () => send<AttackResult>('POST', '/simulator/card-testing-attack'),
 }
 
@@ -500,6 +649,8 @@ export type LiveMessage =
   | { type: 'reconciliation'; event: Reconciliation }
   | { type: 'risk_alert'; event: RiskAlert }
   | { type: 'agent_approval'; event: AgentApproval }
+  | { type: 'bank_payment'; event: BankPayment }
+  | { type: 'dispute'; event: Dispute }
 
 const SWIPE_KINDS: SwipeEvent['kind'][] = [
   'authorization', 'duplicate', 'capture', 'reversal', 'refund', 'expiry', 'stand_in', 'advice',
@@ -519,5 +670,7 @@ export function subscribe(onMessage: (m: LiveMessage) => void, onConnection: (co
   source.addEventListener('reconciliation', (msg) => onMessage({ type: 'reconciliation', event: parse(msg) }))
   source.addEventListener('risk_alert', (msg) => onMessage({ type: 'risk_alert', event: parse(msg) }))
   source.addEventListener('agent_approval', (msg) => onMessage({ type: 'agent_approval', event: parse(msg) }))
+  source.addEventListener('bank_payment', (msg) => onMessage({ type: 'bank_payment', event: parse(msg) }))
+  source.addEventListener('dispute', (msg) => onMessage({ type: 'dispute', event: parse(msg) }))
   return () => source.close()
 }

@@ -13,7 +13,18 @@ public record AppProperties(
         Simulator simulator,
         Cors cors,
         Copilot copilot,
-        Risk risk) {
+        Risk risk,
+        Banking banking) {
+
+    /**
+     * Bank payments and disputes.
+     *
+     * @param approvalAboveMinor  payments to one payee adding up to more than this in 24 hours need a second person
+     * @param settleSeconds       how long the simulated bank takes (a real one takes a business day or so)
+     * @param disputeResponseDays how long the merchant has to answer a dispute before it loses by default
+     */
+    public record Banking(long approvalAboveMinor, int settleSeconds, int disputeResponseDays) {
+    }
 
     /** Load the demo companies and cards when the database is empty. */
     public record Demo(boolean seedOnStartup) {

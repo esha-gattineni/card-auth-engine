@@ -97,6 +97,21 @@ public class LedgerService {
         return repository.systemAccountId(AccountKind.NETWORK_SETTLEMENT);
     }
 
+    @Transactional(readOnly = true)
+    public UUID paymentsInTransit() {
+        return repository.systemAccountId(AccountKind.PAYMENTS_IN_TRANSIT);
+    }
+
+    @Transactional(readOnly = true)
+    public UUID externalBank() {
+        return repository.systemAccountId(AccountKind.EXTERNAL_BANK);
+    }
+
+    @Transactional(readOnly = true)
+    public UUID disputeCredits() {
+        return repository.systemAccountId(AccountKind.DISPUTE_CREDITS);
+    }
+
     private static boolean isOverdraft(DataIntegrityViolationException e) {
         String message = e.getMostSpecificCause().getMessage();
         return message != null && message.contains("no_overdraft");

@@ -316,6 +316,17 @@ public class AuthorizationRepository {
                 .update();
     }
 
+    /** How much of this charge is being disputed or was already won back. Lost disputes don't count. */
+    public long disputedMinor(UUID authorizationId) {
+        return jdbc.sql("""
+                        SELECT COALESCE(sum(amount_minor), 0) FROM disputes
+                         WHERE authorization_id = :id AND status <> 'lost'
+                        """)
+                .param("id", authorizationId)
+                .query(Long.class)
+                .single();
+    }
+
     public record ClearingRecord(UUID id, UUID authorizationId, long amountMinor) {
     }
 

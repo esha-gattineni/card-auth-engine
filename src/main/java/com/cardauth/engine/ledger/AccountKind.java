@@ -11,7 +11,13 @@ public enum AccountKind {
     /** System account: where captured money goes (pays merchants via the network). */
     NETWORK_SETTLEMENT("network_settlement"),
     /** System account: money the issuer fronted for stand-in approvals the company couldn't cover. */
-    STAND_IN_EXPOSURE("stand_in_exposure");
+    STAND_IN_EXPOSURE("stand_in_exposure"),
+    /** System account: bank payments sent but not confirmed by the bank yet. */
+    PAYMENTS_IN_TRANSIT("payments_in_transit"),
+    /** System account: the outside world, where settled bank payments end up. */
+    EXTERNAL_BANK("external_bank"),
+    /** System account: temporary credits the issuer is fronting while disputes are decided. */
+    DISPUTE_CREDITS("dispute_credits");
 
     private final String dbValue;
 

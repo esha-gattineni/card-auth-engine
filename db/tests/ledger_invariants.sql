@@ -165,5 +165,21 @@ BEGIN
   RAISE NOTICE 'PASS 10: whole ledger sums to zero';
 END $$;
 
+-- 11. A payment that needs approval can't be sent by the person who created it
+DO $$
+DECLARE rejected boolean := false;
+BEGIN
+  INSERT INTO payees (id, company_id, name, routing_number, account_last4)
+  VALUES ('b0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'Landlord', '021000021', '1234');
+  BEGIN
+    INSERT INTO bank_payments (company_id, payee_id, amount_minor, status, needs_approval, created_by, decided_by)
+    VALUES ('c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 200000,
+            'processing', true, 'Maya', ' maya');
+  EXCEPTION WHEN check_violation THEN rejected := SQLERRM LIKE '%approved_by_someone_else%';
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'FAIL: someone approved their own payment'; END IF;
+  RAISE NOTICE 'PASS 11: nobody can approve their own payment';
+END $$;
+
 ROLLBACK;
 \echo 'All database invariant tests passed.'

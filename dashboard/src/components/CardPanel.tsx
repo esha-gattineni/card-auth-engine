@@ -35,7 +35,7 @@ export function CardPanel({ companies, companyId, onCompany, cards, cardId, onCa
   )
 }
 
-function CompanyPicker({ companies, companyId, onCompany }: Pick<Props, 'companies' | 'companyId' | 'onCompany'>) {
+export function CompanyPicker({ companies, companyId, onCompany }: Pick<Props, 'companies' | 'companyId' | 'onCompany'>) {
   return (
     <div role="radiogroup" aria-label="Company" className="flex flex-wrap gap-2">
       {companies.map((c) => {

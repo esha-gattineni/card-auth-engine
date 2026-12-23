@@ -141,7 +141,10 @@ class LedgerRepository {
                                COALESCE(sum(balance_minor) FILTER (WHERE kind = 'company_available'), 0)  AS available,
                                COALESCE(sum(balance_minor) FILTER (WHERE kind = 'company_held'), 0)       AS held,
                                COALESCE(sum(balance_minor) FILTER (WHERE kind = 'network_settlement'), 0) AS settlement,
-                               COALESCE(sum(balance_minor) FILTER (WHERE kind = 'stand_in_exposure'), 0)  AS exposure
+                               COALESCE(sum(balance_minor) FILTER (WHERE kind = 'stand_in_exposure'), 0)  AS exposure,
+                               COALESCE(sum(balance_minor) FILTER (WHERE kind = 'payments_in_transit'), 0) AS in_transit,
+                               COALESCE(sum(balance_minor) FILTER (WHERE kind = 'external_bank'), 0)      AS external,
+                               COALESCE(sum(balance_minor) FILTER (WHERE kind = 'dispute_credits'), 0)    AS dispute_credits
                           FROM accounts
                         """)
                 .query((rs, row) -> new LedgerSummary(
@@ -149,7 +152,10 @@ class LedgerRepository {
                         rs.getLong("available"),
                         rs.getLong("held"),
                         rs.getLong("settlement"),
-                        rs.getLong("exposure")))
+                        rs.getLong("exposure"),
+                        rs.getLong("in_transit"),
+                        rs.getLong("external"),
+                        rs.getLong("dispute_credits")))
                 .single();
     }
 

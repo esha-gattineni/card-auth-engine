@@ -47,6 +47,12 @@ app:
     card-merchants: ${CARD_TESTING_CARD_MERCHANTS:3}
     merchant-cards: ${CARD_TESTING_MERCHANT_CARDS:5}
 
+  # Bank payments and disputes. See docs/banking.md.
+  banking:
+    approval-above-minor: ${PAYMENT_APPROVAL_ABOVE_MINOR:100000}
+    settle-seconds: ${PAYMENT_SETTLE_SECONDS:20}
+    dispute-response-days: ${DISPUTE_RESPONSE_DAYS:30}
+
 management:
   endpoints:
     web:

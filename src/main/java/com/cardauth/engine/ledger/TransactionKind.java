@@ -6,7 +6,13 @@ public enum TransactionKind {
     AUTH_HOLD("auth_hold"),
     HOLD_RELEASE("hold_release"),
     CAPTURE("capture"),
-    REFUND("refund");
+    REFUND("refund"),
+    PAYMENT("payment"),
+    PAYMENT_SETTLED("payment_settled"),
+    PAYMENT_RETURNED("payment_returned"),
+    DISPUTE_CREDIT("dispute_credit"),
+    DISPUTE_WON("dispute_won"),
+    DISPUTE_LOST("dispute_lost");
 
     private final String dbValue;
 

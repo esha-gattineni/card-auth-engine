@@ -24,6 +24,14 @@ Tighten a card's rules, backtest the draft against the last 30 days to see which
 
 ![Editing a card's rules, backtesting them against 30 days of swipes, then running them in shadow mode on new swipes](docs/backtest-and-shadow.gif)
 
+### Paying suppliers, with a second person's approval
+
+![The Payments tab: a $1,850 payment waits for a second person to approve it, above a list of paid and returned payments](docs/payments.png)
+
+### Finding mistakes in the card network's daily file
+
+![The Settlement tab: the network's total and ours differ, and each difference is listed with both amounts](docs/settlement.png)
+
 ## What it does
 
 - **Approves or declines swipes** and always says why: frozen card, blocked merchant category, over the per-purchase or monthly limit, not enough money.
@@ -38,6 +46,10 @@ Tighten a card's rules, backtest the draft against the last 30 days to see which
 - **Your phone is the card terminal:** scan the QR code on the dashboard, pick a card and a shop, tap Pay, and the receipt prints on the big screen.
 - **AI copilot (optional):** write card rules in plain English and review the draft before saving, get any decline explained in plain words, and see which model answered and what it cost. Runs on the [LLM orchestration router](https://github.com/esha-gattineni/LLM-orchestration-router), which sends simple tasks to a cheaper model. [How it works](docs/ai-copilot.md).
 - **Cards for AI agents:** issue a virtual card under a mandate a person wrote (purpose, budget, merchants, expiry, single use). The AI checks each purchase against the purpose, the engine's own rules still decide, and every charge is stamped with a hash of the mandate it was checked against. Purchases over a threshold **wait for a person to approve**, and an hourly limit stops a runaway agent. An **MCP server** lets an agent like Claude request a card, pay, and check on an approval.
+- **Bank payments:** pay suppliers from the same balance. More than $1,000 to one supplier in a day needs a second person, splitting it into smaller payments doesn't get around that, and payments the bank sends back return the money. [How it works](docs/banking.md).
+- **Disputes (chargebacks):** contest a charge and get a temporary credit straight away. The merchant has 30 days to answer; if the company wins the merchant pays, if it loses the credit is taken back.
+- **Settlement checks:** compare the card network's daily file with our books line by line. Missing, unknown, doubled and wrong-amount lines are listed for a person to resolve.
+- **Monthly statements:** every cent in and out with a running balance, spending by category, and a spreadsheet download, worked out from the ledger.
 - **Live dashboard:** every swipe prints as a receipt; click one to see every rule that was checked. A money map shows coins moving between accounts as the ledger changes. Edit a card's rules and swipe again straight away. One button fires 1,000 swipes at once and then proves the books still balance.
 
 ## The hard problems, and how they're solved
@@ -55,6 +67,9 @@ Tighten a card's rules, backtest the draft against the last 30 days to see which
 | Changing a rule without declining real people by mistake | Every change is a version; drafts run in shadow on live swipes or are backtested on history through the same pure rules function, before going live |
 | Someone testing stolen card numbers | Tiny-swipe bursts per card and per merchant, checked before any card rule and skipped for normal amounts; the tested card is frozen, the merchant blocked |
 | An agent spending a lot, or in a loop | Purchases over a threshold wait for a person, whose approval is one more rule check (claimed once, re-checked at swipe time); an hourly velocity limit on every agent card |
+| One person sending company money to themselves | The database refuses to send a big payment unless someone other than its creator approved it. Tested: split payments sent at the same instant, and two approvals at once |
+| Giving the same money back twice, as a refund and a dispute | Both take the same lock on the charge and count each other. Tested: at the same instant, exactly one succeeds |
+| Our books and the network's file disagree | Match by id in one pass, check the file's own totals first so a half-received file is refused, and never fix anything automatically |
 | The engine goes down | The network stands in; on recovery every decision is recorded once, compared with the engine's own rules, and any shortfall is fronted from an exposure account so the books stay exact |
 
 Why each choice was made: [docs/decisions.md](docs/decisions.md) · Risk rules: [docs/risk-rules.md](docs/risk-rules.md) · Step-by-step money flows: [docs/authorize-flow.md](docs/authorize-flow.md) · API: [docs/api.md](docs/api.md)
@@ -110,6 +125,11 @@ curl -s -X POST localhost:8080/network/authorizations -H 'Content-Type: applicat
 11. Click **Simulate a card-testing attack**: a leaked batch of cards is probed with tiny swipes. The merchant gets blocked, the hammered card frozen, and both alerts appear.
 12. Select Leo's card, click **Edit rules**, set a $40 per-purchase limit and click **Backtest 30 days**: it lists the swipes those rules would have declined. Click **Run in shadow**, swipe a few times, and the shadow box counts the disagreements. Click **Make it live**.
 
+13. Open **Payments** (or press **2**), add the example suppliers and pay $2,400: it waits. Try approving it yourself, then switch to Leo and approve.
+14. Open **Disputes** and dispute a charge: the money is back at once. Click **Merchant answers**, then decide who wins.
+15. Open **Settlement** and click **Get today's file, with mistakes**: each planted mistake is found.
+16. Open **Statements**: everything you just did is there, and it adds up to the cent.
+
 Press **?** on the dashboard for all keyboard shortcuts.
 
 ## Tests
@@ -119,7 +139,7 @@ make test       # every Java test, against a throwaway Postgres in Docker
 make loadtest   # k6: realistic swipes at a running API, target p99 < 50 ms
 ```
 
-What's covered: every decline reason, velocity windows (count and amount), card testing per card and per merchant (and that normal amounts never trip it), rule versions and rollback, shadow mode and promotion, backtests (pure replay tests plus the API), agent approvals (exactly once, no side door, decline, runaway limit), every agent-mandate rule (pure unit tests, plus API tests against a fake copilot, including the copilot failing), duplicate and simultaneous swipes, monthly limits under concurrency, captures with tips, partial captures, reversals, refunds, hold expiry, idempotent top-ups, the database's own money rules, a 300-swipe stress test that checks the books afterwards, and the full outage cycle: stand-in decisions, catch-up, fronted money through cancels, charges and expiry, and the phone terminal.
+What's covered: every decline reason, velocity windows (count and amount), card testing per card and per merchant (and that normal amounts never trip it), rule versions and rollback, shadow mode and promotion, backtests (pure replay tests plus the API), agent approvals (exactly once, no side door, decline, runaway limit), every agent-mandate rule (pure unit tests, plus API tests against a fake copilot, including the copilot failing), duplicate and simultaneous swipes, monthly limits under concurrency, captures with tips, partial captures, reversals, refunds, hold expiry, idempotent top-ups, the database's own money rules, a 300-swipe stress test that checks the books afterwards, bank payments (approval, splitting, returns, retries), disputes (won, lost, already spent, silent merchant, racing a refund), settlement matching and broken files, statements, and the full outage cycle: stand-in decisions, catch-up, fronted money through cancels, charges and expiry, and the phone terminal.
 
 ## Demo data
 
@@ -148,6 +168,10 @@ src/main/java/com/cardauth/engine/
   ledger/          double-entry ledger: the only way money moves
   card/            cards and spending rules
   company/         companies and top-ups
+  payments/        suppliers and bank payments, two-person approval
+  disputes/        contested charges and temporary credits
+  settlement/      the network's daily file, compared with our books
+  statements/      monthly statements, read from the ledger
   simulator/       fake card network, stress test, demo data
   events/          live event stream for the dashboard
   idempotency/     safe retries

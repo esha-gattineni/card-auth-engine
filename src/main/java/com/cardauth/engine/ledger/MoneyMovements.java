@@ -16,6 +16,14 @@ import java.util.UUID;
  * release    company held                    company available
  * capture    held (+ available for a tip)    network settlement
  * refund     network settlement              company available
+ *
+ * payment    company available               payments in transit
+ *   settled  payments in transit             external bank
+ *   returned in transit or external bank     company available
+ *
+ * dispute    dispute credits (the bank)      company available     (temporary credit)
+ *   won      network settlement              dispute credits       (the merchant pays it back)
+ *   lost     company available               dispute credits       (the credit is taken back)
  * </pre>
  */
 public final class MoneyMovements {
@@ -130,6 +138,53 @@ public final class MoneyMovements {
                 company.currency(), List.of(
                         LedgerEntry.out(networkSettlement, cents),
                         LedgerEntry.in(company.available(), cents)));
+    }
+
+    /** A bank payment leaves the company's balance. It is in transit until the bank confirms it. */
+    public static LedgerTransaction payment(CompanyAccounts company, UUID inTransit, Money amount, UUID paymentId) {
+        return move(TransactionKind.PAYMENT, "Bank payment", company, company.available(), inTransit, amount, paymentId);
+    }
+
+    /** The supplier's bank has the money. */
+    public static LedgerTransaction paymentSettled(CompanyAccounts company, UUID inTransit, UUID externalBank,
+                                                   Money amount, UUID paymentId) {
+        return move(TransactionKind.PAYMENT_SETTLED, "Bank payment settled", company, inTransit, externalBank,
+                amount, paymentId);
+    }
+
+    /** The supplier's bank sent it back. {@code from} is wherever the money had got to. */
+    public static LedgerTransaction paymentReturned(CompanyAccounts company, UUID from, Money amount, UUID paymentId) {
+        return move(TransactionKind.PAYMENT_RETURNED, "Bank payment returned", company, from, company.available(),
+                amount, paymentId);
+    }
+
+    /** A charge is disputed: the bank fronts the money until the dispute is decided. */
+    public static LedgerTransaction disputeCredit(CompanyAccounts company, UUID disputeCredits,
+                                                  Money amount, UUID disputeId) {
+        return move(TransactionKind.DISPUTE_CREDIT, "Temporary credit for a disputed charge", company,
+                disputeCredits, company.available(), amount, disputeId);
+    }
+
+    /** The company keeps the credit, and the network takes the money from the merchant to repay the bank. */
+    public static LedgerTransaction disputeWon(CompanyAccounts company, UUID networkSettlement, UUID disputeCredits,
+                                               Money amount, UUID disputeId) {
+        return move(TransactionKind.DISPUTE_WON, "Dispute won: merchant pays it back", company,
+                networkSettlement, disputeCredits, amount, disputeId);
+    }
+
+    /** The charge stands, so the temporary credit is taken back. */
+    public static LedgerTransaction disputeLost(CompanyAccounts company, UUID disputeCredits,
+                                                Money amount, UUID disputeId) {
+        return move(TransactionKind.DISPUTE_LOST, "Dispute lost: temporary credit taken back", company,
+                company.available(), disputeCredits, amount, disputeId);
+    }
+
+    private static LedgerTransaction move(TransactionKind kind, String description, CompanyAccounts company,
+                                          UUID from, UUID to, Money amount, UUID referenceId) {
+        long cents = requirePositive(amount, company);
+        return new LedgerTransaction(kind, referenceId, description, company.currency(), List.of(
+                LedgerEntry.out(from, cents),
+                LedgerEntry.in(to, cents)));
     }
 
     private static long requirePositive(Money amount, CompanyAccounts company) {

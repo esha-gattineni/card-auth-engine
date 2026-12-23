@@ -201,6 +201,51 @@ Stand-in authorizations show `"decided_by": "network_stand_in"`, `engine_would_a
 ### `GET /ledger/accounts`
 For the money-flow map: `{ "funding_source_minor", "companies_available_minor", "companies_held_minor", "network_settlement_minor", "stand_in_exposure_minor" }`.
 
+Also `payments_in_transit_minor`, `external_bank_minor` and `dispute_credits_minor` (negative: credits the bank is fronting).
+
+## Bank payments
+
+| Endpoint | What it does |
+|---|---|
+| `POST /companies/{id}/payees` `{ "name", "routing_number", "account_number" }` | Adds a supplier. Only the last 4 digits of the account are kept. `400 invalid_routing_number` if the checksum fails |
+| `GET /companies/{id}/payees` | A company's suppliers |
+| `POST /companies/{id}/bank-payments` `{ "payee_id", "amount_minor", "memo", "created_by" }` | Pays a supplier. Send an `Idempotency-Key` header to make retries safe. `status` is `processing`, or `pending_approval` when a second person is needed |
+| `GET /companies/{id}/bank-payments` | `approval_above_minor` and the `payments`, waiting ones first |
+| `GET /bank-payments/{id}` | One payment |
+| `POST /bank-payments/{id}/approve` `{ "by" }` | Sends it. `403 same_person` for its creator, `409 payment_not_pending`, `422 insufficient_funds` |
+| `POST /bank-payments/{id}/reject` `{ "by" }` | Rejects it. No money moves |
+| `POST /network/bank-payments/{id}/returns` `{ "code": "R03" }` | The bank sends it back. Safe to repeat |
+
+## Disputes
+
+| Endpoint | What it does |
+|---|---|
+| `GET /companies/{id}/disputable-charges` | Recent charges with something left to dispute |
+| `POST /authorizations/{id}/disputes` `{ "reason", "amount_minor", "note" }` | Opens a dispute and gives a temporary credit. `reason`: `fraud` (also freezes the card), `duplicate`, `not_received`, `not_as_described`, `wrong_amount`. Leave out `amount_minor` for the whole charge |
+| `GET /companies/{id}/disputes`, `GET /disputes/{id}` | Disputes, open ones first |
+| `POST /network/disputes/{id}/evidence` `{ "evidence" }` | The merchant's answer |
+| `POST /network/disputes/{id}/decision` `{ "outcome": "won" \| "lost" }` | The network's ruling, from the company's side |
+
+A refund that would overlap a disputed amount returns `409 charge_disputed`.
+
+## Settlement
+
+| Endpoint | What it does |
+|---|---|
+| `POST /settlement/files` (body: the file, `Content-Type: text/csv`) | Compares a file with our books. The same file again returns the first result. `400 invalid_settlement_file` if it's broken or cut short |
+| `GET /settlement/runs`, `GET /settlement/runs/{id}` | Earlier results; one result with its `breaks` |
+| `POST /settlement/breaks/{id}/resolve` `{ "by", "resolution" }` | Explains a difference |
+| `GET /simulator/settlement-file?date=2026-01-31&with_mistakes=true` | Demo: the file the network would send |
+
+## Statements
+
+| Endpoint | What it does |
+|---|---|
+| `GET /companies/{id}/statement?month=2026-01` | Opening and closing balance, money in and out, card spend by category, and the newest 500 lines. This month if left out |
+| `GET /companies/{id}/statement.csv?month=2026-01` | Every line, as a download |
+
+Bank payments and disputes are pushed on `/events` as `bank_payment` and `dispute`.
+
 ## Health
 
 ### `GET /actuator/health`

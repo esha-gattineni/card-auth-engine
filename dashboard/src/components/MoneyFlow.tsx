@@ -4,7 +4,7 @@ import type { LedgerSummary, LiveMessage } from '../lib/api'
 import { money } from '../lib/format'
 
 /** Where money can move. Every coin on the map is one ledger transaction. */
-type Flow = 'fund' | 'hold' | 'charge' | 'release' | 'refund' | 'front' | 'unfront'
+type Flow = 'fund' | 'hold' | 'charge' | 'release' | 'refund' | 'front' | 'unfront' | 'pay' | 'payback' | 'credit' | 'uncredit' | 'chargeback'
 
 const PATHS: Record<Flow, string> = {
   fund: 'M 82 84 L 224 84',
@@ -14,6 +14,11 @@ const PATHS: Record<Flow, string> = {
   refund: 'M 576 72 C 550 2, 262 2, 236 72',
   front: 'M 566 192 C 520 140, 470 86, 423 86',
   unfront: 'M 424 95 C 474 95, 522 148, 568 200',
+  pay: 'M 235 142 L 235 194',
+  payback: 'M 246 194 L 246 142',
+  credit: 'M 359 200 C 318 186, 312 104, 253 88',
+  uncredit: 'M 252 93 C 296 112, 300 200, 358 208',
+  chargeback: 'M 570 93 C 515 112, 500 206, 382 206',
 }
 
 const COLORS: Record<Flow, string> = {
@@ -24,7 +29,15 @@ const COLORS: Record<Flow, string> = {
   refund: 'var(--color-approve)',
   front: 'var(--color-decline)',
   unfront: 'var(--color-decline)',
+  pay: 'var(--color-ink)',
+  payback: 'var(--color-approve)',
+  credit: 'var(--color-approve)',
+  uncredit: 'var(--color-decline)',
+  chargeback: 'var(--color-cobalt)',
 }
+
+/** The everyday direction of money. Everything else is dashed. */
+const SOLID = new Set<Flow>(['fund', 'hold', 'charge', 'pay'])
 
 interface Coin {
   id: number
@@ -39,6 +52,19 @@ export interface MoneyFlowHandle {
 /** Turns live events into coins: which edge, and how big. */
 function flowsFor(m: LiveMessage): { flow: Flow; cents: number }[] {
   if (m.type === 'funding') return [{ flow: 'fund', cents: m.event.amount_minor }]
+  if (m.type === 'bank_payment') {
+    // Settling moves money between two accounts drawn as one circle, so it has no coin
+    if (m.event.status === 'processing') return [{ flow: 'pay', cents: m.event.amount_minor }]
+    if (m.event.status === 'returned') return [{ flow: 'payback', cents: m.event.amount_minor }]
+    return []
+  }
+  if (m.type === 'dispute') {
+    const taken = m.event.amount_minor - m.event.unrecovered_minor
+    if (m.event.status === 'waiting_for_merchant') return [{ flow: 'credit', cents: m.event.amount_minor }]
+    if (m.event.status === 'won') return [{ flow: 'chargeback', cents: m.event.amount_minor }]
+    if (m.event.status === 'lost' && taken > 0) return [{ flow: 'uncredit', cents: taken }]
+    return []
+  }
   if (m.type !== 'swipe') return []
   const e = m.event
   switch (e.kind) {
@@ -69,7 +95,7 @@ const radius = (cents: number) => 3 + Math.min(5, Math.max(0, Math.log10(Math.ma
 let nextId = 1
 
 /**
- * A live map of the ledger: five places money can be, and the paths between them.
+ * A live map of the ledger: the places money can be, and the paths between them.
  * When money moves, a coin travels the path. Totals come from the database.
  */
 export const MoneyFlow = forwardRef<MoneyFlowHandle, { summary: LedgerSummary | null; offline: boolean }>(
@@ -89,6 +115,8 @@ export const MoneyFlow = forwardRef<MoneyFlowHandle, { summary: LedgerSummary | 
     const done = useCallback((id: number) => setCoins((c) => c.filter((coin) => coin.id !== id)), [])
     const s = summary
     const fronted = s && s.stand_in_exposure_minor !== 0 ? -s.stand_in_exposure_minor : 0
+    const bankPayments = s ? s.payments_in_transit_minor + s.external_bank_minor : 0
+    const credits = s && s.dispute_credits_minor !== 0 ? -s.dispute_credits_minor : 0
 
     return (
       <section aria-labelledby="flow-title">
@@ -96,15 +124,15 @@ export const MoneyFlow = forwardRef<MoneyFlowHandle, { summary: LedgerSummary | 
           <h2 id="flow-title" className="text-lg font-semibold">
             Where the money is
           </h2>
-          <p className="text-sm text-ink-soft">Each coin is one ledger transaction. Debits always equal credits.</p>
+          <p className="text-sm text-ink-soft">Coins are ledger transactions as they happen. Debits always equal credits.</p>
         </div>
         <svg
-          viewBox="0 0 650 228"
+          viewBox="0 0 650 262"
           className="w-full"
           role="img"
           aria-label={
             s
-              ? `Top-ups ${money(-s.funding_source_minor)}, companies can spend ${money(s.companies_available_minor)}, held ${money(s.companies_held_minor)}, paid to merchants ${money(s.network_settlement_minor)}, fronted by the bank ${money(fronted)}`
+              ? `Top-ups ${money(-s.funding_source_minor)}, companies can spend ${money(s.companies_available_minor)}, held ${money(s.companies_held_minor)}, paid to merchants ${money(s.network_settlement_minor)}, fronted by the bank ${money(fronted)}, bank payments ${money(bankPayments)}, dispute credits ${money(credits)}`
               : 'Money flow map loading'
           }
         >
@@ -121,7 +149,7 @@ export const MoneyFlow = forwardRef<MoneyFlowHandle, { summary: LedgerSummary | 
               fill="none"
               stroke={flow === 'front' || flow === 'unfront' ? (fronted > 0 || offline ? 'var(--color-decline)' : 'var(--color-rule)') : 'var(--color-rule)'}
               strokeWidth={1.5}
-              strokeDasharray={flow === 'front' || flow === 'unfront' || flow === 'release' || flow === 'refund' ? '4 4' : undefined}
+              strokeDasharray={SOLID.has(flow) ? undefined : '4 4'}
               markerEnd="url(#arrow)"
               opacity={flow === 'front' || flow === 'unfront' ? 0.7 : 1}
             />
@@ -145,6 +173,15 @@ export const MoneyFlow = forwardRef<MoneyFlowHandle, { summary: LedgerSummary | 
             value={s ? money(fronted) : '–'}
             color={fronted > 0 ? 'var(--color-decline)' : 'var(--color-rule)'}
             side
+          />
+
+          <Node x={240} y={204} label="Bank payments" value={s ? money(bankPayments) : '–'} />
+          <Node
+            x={370}
+            y={204}
+            label="Dispute credits"
+            value={s ? money(credits) : '–'}
+            color={credits > 0 ? 'var(--color-held)' : 'var(--color-rule)'}
           />
 
           {coins.map((coin) => (

@@ -12,6 +12,18 @@ export function ms(value: number | undefined) {
   return value < 10 ? `${value.toFixed(1)} ms` : `${Math.round(value)} ms`
 }
 
+/** "$12.50" typed by a person, as cents. Undefined if it isn't a positive amount. */
+export function toCents(text: string) {
+  const t = text.trim().replace(/[$,]/g, '')
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(t)) return undefined
+  const cents = Math.round(Number(t) * 100)
+  return cents > 0 ? cents : undefined
+}
+
+export function day(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
 export function clock(iso: string) {
   return new Date(iso).toLocaleTimeString('en-US', { hour12: false })
 }

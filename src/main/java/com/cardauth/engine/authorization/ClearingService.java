@@ -176,6 +176,12 @@ public class ClearingService {
                             "Can't refund " + money(amountMinor, auth) + ": only "
                                     + money(auth.capturedMinor() - auth.refundedMinor(), auth) + " is refundable");
                 }
+                long disputed = authorizations.disputedMinor(authorizationId);
+                if (refundedAfter > auth.capturedMinor() - disputed) {
+                    // Otherwise the company would get the same money back twice
+                    throw new ApiException(HttpStatus.CONFLICT, "charge_disputed",
+                            money(disputed, auth) + " of this charge is disputed, so that part can't also be refunded");
+                }
                 UUID ledgerTxn = ledger.post(MoneyMovements.refund(
                         accounts(auth), ledger.networkSettlement(), money(amountMinor, auth), authorizationId));
                 authorizations.updateMoney(authorizationId, auth.status(), auth.heldMinor(),

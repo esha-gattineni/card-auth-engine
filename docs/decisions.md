@@ -79,9 +79,27 @@ Same reasoning as the append-only ledger: you should be able to answer "which ru
 **26. A person's approval of an agent purchase is a rule check, not an override.**
 The approval is passed into the same authorization path and shows up on the receipt. Budget, funds and expiry are checked again at that moment. A conditional update claims the approval, so it can be swiped only once.
 
+**27. Two-person approval is a database rule, not only an `if`.**
+A check constraint refuses to send a payment that needs approval unless someone other than its creator approved it. The threshold counts everything to that supplier in 24 hours, under a lock on the supplier, so neither splitting a payment nor sending the pieces at the same instant gets around it.
+
+**28. Money sent to a bank is "in transit" until the bank answers.**
+It has its own ledger account, so at any moment you can see how much has left companies and not arrived. A payment can come back even after it settled, so a return is a new, opposite transaction from wherever the money got to.
+
+**29. A disputed charge is credited first and argued about later, and the bank carries the risk.**
+The credit comes from a `dispute_credits` account. If the company loses after spending the credit, we take back what's there and the rest stays on that account as the bank's loss. Same idea as decision 20: balances never go below zero, and the risk is a number you can read off the ledger.
+
+**30. Settlement only reports differences; it never fixes them.**
+If the code could "correct" the books to match a file, a bad file would corrupt them. A person explains each difference and the explanation is kept.
+
+**31. Statements have no table.**
+They are computed from the ledger on each request, in one consistent snapshot, so they can't drift from it. The cost is a bigger query; at scale you'd save the closing balance of each finished month.
+
 ## Known simplifications (say these out loud in interviews)
 - No authentication. Every endpoint is open, including the simulator, because this is a public demo. A real issuer would authenticate the network with mutual TLS and the dashboard with user logins.
 - The two system accounts (funding source, network settlement) are "hot rows": every top-up locks one, every capture locks the other. At real scale you'd split them per partition or stop tracking a running balance on them.
+- Because there are no logins, "who approved this" is a name the caller sends. The two-person rule is only as strong as the login system a real product would put in front of it.
+- The bank is simulated: payments settle after 20 seconds instead of a business day, and accounts ending in 0000 bounce.
+- Dispute rules are simplified. Real networks have different deadlines and more rounds per reason.
 - One currency (USD).
 - The card network is simulated; there's no real Visa or Mastercard connection.
 - A real issuer must pay a valid capture even if the company is out of money. Here the capture fails instead.

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CardPanel } from './components/CardPanel'
+import { CardPanel, CompanyPicker } from './components/CardPanel'
 import { MoneyFlow, type MoneyFlowHandle } from './components/MoneyFlow'
 import { CatchUpReport, EngineSwitch, OutageBanner } from './components/Outage'
 import { ProofPanel, type StressState } from './components/ProofPanel'
@@ -19,6 +19,11 @@ import { DECLINE_LABELS } from './lib/format'
 import { playAlarm, playDecision } from './lib/sound'
 import { useLiveFeed } from './lib/useLiveFeed'
 import { RiskPanel } from './components/RiskPanel'
+import { TabBar, TABS, useTab } from './components/TabBar'
+import { PaymentsTab } from './components/PaymentsTab'
+import { DisputesTab } from './components/DisputesTab'
+import { SettlementTab } from './components/SettlementTab'
+import { StatementsTab } from './components/StatementsTab'
 
 function readSoundSetting() {
   try {
@@ -34,6 +39,7 @@ interface Toast {
 }
 
 export default function Dashboard() {
+  const [tab, setTab] = useTab()
   const [companies, setCompanies] = useState<CompanySummary[]>([])
   const [companyId, setCompanyId] = useState<string | null>(null)
   const [cards, setCards] = useState<Card[]>([])
@@ -48,6 +54,7 @@ export default function Dashboard() {
   const [help, setHelp] = useState(false)
   const [riskVersion, setRiskVersion] = useState(0)
   const [approvalVersion, setApprovalVersion] = useState(0)
+  const [moneyVersion, setMoneyVersion] = useState(0)
   const [stress, setStress] = useState<{ running: boolean; result: StressResult | null; error: string | null }>({
     running: false,
     result: null,
@@ -106,6 +113,10 @@ export default function Dashboard() {
     flow.current?.push(messages)
     if (messages.some((m) => m.type === 'risk_alert')) setRiskVersion((v) => v + 1)
     if (messages.some((m) => m.type === 'agent_approval')) setApprovalVersion((v) => v + 1)
+    // Anything the banking tabs show: they re-read when money really moves, not on every hold
+    if (messages.some((m) => m.type === 'swipe' ? m.event.kind === 'capture' || m.event.kind === 'refund' : m.type === 'funding' || m.type === 'bank_payment' || m.type === 'dispute')) {
+      setMoneyVersion((v) => v + 1)
+    }
     if (soundRef.current) {
       const decided = messages.filter(
         (m) => m.type === 'swipe' && (m.event.kind === 'authorization' || m.event.kind === 'stand_in'),
@@ -181,6 +192,7 @@ export default function Dashboard() {
       const key = e.key.toLowerCase()
       if (key === '?') setHelp((h) => !h)
       else if (key === 'escape') setHelp(false)
+      else if (/^[1-9]$/.test(key) && TABS[Number(key) - 1]) setTab(TABS[Number(key) - 1].id)
       else if (key === 'o') void toggleEngine()
       else if (key === 't') void runStress()
       else if ((key === 's' || key === 'd') && cardId) {
@@ -197,7 +209,7 @@ export default function Dashboard() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [cardId, toggleEngine, runStress, toast])
+  }, [cardId, toggleEngine, runStress, toast, setTab])
 
   function toggleSound() {
     setSound((on) => {
@@ -212,6 +224,7 @@ export default function Dashboard() {
   }
 
   const offline = engine?.online === false
+  const company = companies.find((c) => c.id === companyId)
 
   return (
     <div className="mx-auto max-w-[1520px] px-4 pb-12 sm:px-6 lg:px-8">
@@ -231,28 +244,46 @@ export default function Dashboard() {
           its own.
         </p>
       )}
-      <main className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)_minmax(280px,330px)] lg:gap-8">
-        <CardPanel
-          companies={companies}
-          companyId={companyId}
-          onCompany={setCompanyId}
-          cards={cards}
-          cardId={cardId}
-          onCard={setCardId}
-          refresh={refresh}
-          approvalVersion={approvalVersion}
-        />
-        <div className="min-w-0">
-          {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}
-          <MoneyFlow ref={flow} summary={summary} offline={offline} />
-          <div className="mt-6">
-            <ReceiptTape receipts={receipts} connected={connected} offline={offline} />
+      <TabBar tab={tab} onTab={setTab} />
+      <main id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'live' && (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(300px,350px)_minmax(0,1fr)_minmax(280px,330px)] lg:gap-8">
+            <CardPanel
+              companies={companies}
+              companyId={companyId}
+              onCompany={setCompanyId}
+              cards={cards}
+              cardId={cardId}
+              onCard={setCardId}
+              refresh={refresh}
+              approvalVersion={approvalVersion}
+            />
+            <div className="min-w-0">
+              {report && <CatchUpReport report={report} onDismiss={() => setReport(null)} />}
+              <MoneyFlow ref={flow} summary={summary} offline={offline} />
+              <div className="mt-6">
+                <ReceiptTape receipts={receipts} connected={connected} offline={offline} />
+              </div>
+            </div>
+            <div className="space-y-8">
+              <ProofPanel decisions={decisions} totals={totals} stress={stressState} />
+              <RiskPanel version={riskVersion} refresh={refresh} />
+            </div>
           </div>
-        </div>
-        <div className="space-y-8">
-          <ProofPanel decisions={decisions} totals={totals} stress={stressState} />
-          <RiskPanel version={riskVersion} refresh={refresh} />
-        </div>
+        )}
+        {tab !== 'live' && tab !== 'settlement' && (
+          <div className="mb-8">
+            <CompanyPicker companies={companies} companyId={companyId} onCompany={setCompanyId} />
+          </div>
+        )}
+        {tab === 'payments' && company && (
+          <PaymentsTab key={company.id} company={company} version={moneyVersion} refresh={refresh} />
+        )}
+        {tab === 'disputes' && company && (
+          <DisputesTab key={company.id} company={company} version={moneyVersion} refresh={refresh} />
+        )}
+        {tab === 'settlement' && <SettlementTab />}
+        {tab === 'statements' && company && <StatementsTab key={company.id} company={company} version={moneyVersion} />}
       </main>
       <Toasts toasts={toasts} />
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
@@ -286,7 +317,7 @@ function Header(props: {
         <h1 className="text-[1.75rem] leading-tight font-extrabold tracking-tight">Card authorization engine</h1>
         <p className="mt-1 max-w-[62ch] text-ink-soft">
           Swipe a company card and the engine approves or declines it in milliseconds, holds the money, and charges the
-          final amount later. Everything below is live.
+          final amount later. Suppliers get paid, charges get disputed, and every cent is checked. Everything below is live.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm">
@@ -354,6 +385,7 @@ const SHORTCUTS: [string, string][] = [
   ['D', 'Send the same swipe twice at once'],
   ['O', 'Take the engine down, or bring it back'],
   ['T', 'Run the 1,000-swipe stress test'],
+  ['1–5', 'Switch tabs'],
   ['?', 'Show or hide these shortcuts'],
 ]
 
