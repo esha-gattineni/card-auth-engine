@@ -2,7 +2,11 @@
 
 When someone taps a company card, this service says **yes or no**, keeps the money right even when things fail, and finds any mismatch with the card network's records.
 
-**[Live demo](https://card-auth-engine.vercel.app)** · Java 21, Spring Boot, PostgreSQL, React
+### ▶ [Try the live demo](https://card-auth-engine.vercel.app)
+
+No sign-up or password needed. Built with Java 21, Spring Boot, PostgreSQL and React.
+
+[![The app running: a swipe is declined, then approved, a repeated payment is held once, a fraud attack is caught, reconciliation finds five differences, and a company sees only its own cards](docs/demo.gif)](https://card-auth-engine.vercel.app)
 
 ## What it does
 
