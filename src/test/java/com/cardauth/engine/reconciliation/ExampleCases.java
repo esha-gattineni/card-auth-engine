@@ -22,8 +22,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The same five example cases every time, plus one payment where everything agrees. Used by both
- * the tests and the dashboard's button. The network's side is {@code reconciliation/five-cases.csv};
+ * The same five example cases every time, plus one payment where everything agrees. For
+ * tests only: the dashboard uses {@link RandomExamples}. The network's side is {@code reconciliation/five-cases.csv};
  * this class makes our side of it through the real authorization and clearing code.
  *
  * <pre>
@@ -39,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class ExampleCases {
 
-    static final String COMPANY = "Reconciliation examples";
+    static final String COMPANY = "Fixed reconciliation examples";
 
     private final CompanyService companies;
     private final CardService cards;

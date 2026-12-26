@@ -73,7 +73,7 @@ class World:
         booked = sum(i["amount_minor"] for i in self._booked.get(pid, []) if i["network_id"] == clearing_id)
         self._case = _without_none({
             "id": "case:7d0c4b1e", "kind": kind, "clearing_id": clearing_id, "network_auth_id": pid,
-            "approved_minor": p and p["approved_minor"], "presented_minor": presented,
+            "approved_minor": p["approved_minor"] if p and p["approved"] else None, "presented_minor": presented,
             "booked_when_found_minor": booked if booked_then is None else booked_then, "booked_now_minor": booked,
             "payment_status_now": p and p["status"], "network_record_arrived_since": missing and bool(same),
             "correction_possible": self._correction_possible(kind, p, clearing_id, presented, booked, bool(same)),

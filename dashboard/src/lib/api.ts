@@ -245,6 +245,8 @@ export interface Discrepancy {
   kind: DiscrepancyKind
   clearing_id?: string
   network_auth_id: string
+  /** Missing for a payment we never saw */
+  merchant_name?: string
   approved_minor?: number
   presented_minor?: number
   booked_minor: number

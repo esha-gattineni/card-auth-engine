@@ -37,6 +37,11 @@ class ReconciliationRepository {
               FROM reconciliation_runs r
             """;
 
+    private static final String SELECT_DISCREPANCY = """
+            SELECT d.*, a.merchant_name
+              FROM discrepancies d LEFT JOIN authorizations a ON a.id = d.authorization_id
+            """;
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batch;
 
@@ -223,9 +228,10 @@ class ReconciliationRepository {
     private List<Discrepancy> discrepancies(UUID runId) {
         return jdbc.sql("""
                         SELECT * FROM (
-                            SELECT d.*, row_number() OVER (PARTITION BY kind
-                                       ORDER BY (resolved_at IS NULL) DESC, network_auth_id, id) AS n
-                              FROM discrepancies d WHERE run_id = :runId) ranked
+                            SELECT d.*, a.merchant_name, row_number() OVER (PARTITION BY d.kind
+                                       ORDER BY (d.resolved_at IS NULL) DESC, d.network_auth_id, d.id) AS n
+                              FROM discrepancies d LEFT JOIN authorizations a ON a.id = d.authorization_id
+                             WHERE d.run_id = :runId) ranked
                          WHERE n <= 100
                          ORDER BY (resolved_at IS NULL) DESC, kind, n
                         """)
@@ -235,7 +241,7 @@ class ReconciliationRepository {
     }
 
     Optional<Discrepancy> findDiscrepancy(UUID id) {
-        return jdbc.sql("SELECT * FROM discrepancies WHERE id = :id")
+        return jdbc.sql(SELECT_DISCREPANCY + " WHERE d.id = :id")
                 .param("id", id)
                 .query((rs, row) -> mapDiscrepancy(rs))
                 .optional();
@@ -244,7 +250,7 @@ class ReconciliationRepository {
     // ---- resolving --------------------------------------------------------
 
     Optional<Discrepancy> lockDiscrepancy(UUID id) {
-        return jdbc.sql("SELECT * FROM discrepancies WHERE id = :id FOR UPDATE")
+        return jdbc.sql(SELECT_DISCREPANCY + " WHERE d.id = :id FOR UPDATE OF d")
                 .param("id", id)
                 .query((rs, row) -> mapDiscrepancy(rs))
                 .optional();
@@ -325,6 +331,7 @@ class ReconciliationRepository {
                 rs.getString("clearing_id"),
                 rs.getString("network_auth_id"),
                 authorizationId,
+                rs.getString("merchant_name"),
                 rs.getObject("approved_minor", Long.class),
                 presented,
                 booked,

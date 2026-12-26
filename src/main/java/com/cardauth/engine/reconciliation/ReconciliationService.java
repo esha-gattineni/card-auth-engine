@@ -169,14 +169,18 @@ public class ReconciliationService {
         return new ClearingFile(date, cutoff, runs.unclearedCharges(startOf(date), cutoff)).toCsv();
     }
 
-    /** Adds today's ordinary charges to a file, so that only its own records stand out. */
+    /**
+     * Adds today's ordinary charges to a file, so that only its own records stand out.
+     *
+     * @param leftOut clearing ids that the file is missing on purpose
+     */
     @Transactional(readOnly = true)
-    public String addUnclearedCharges(String text) {
+    public String addUnclearedCharges(String text, Set<String> leftOut) {
         ClearingFile file = ClearingFile.parse(text);
         Set<String> present = file.presentments().stream().map(Presentment::clearingId).collect(Collectors.toSet());
         List<Presentment> all = new ArrayList<>(file.presentments());
         runs.unclearedCharges(startOf(file.businessDate()), file.cutoff()).stream()
-                .filter(charge -> !present.contains(charge.clearingId()))
+                .filter(charge -> !present.contains(charge.clearingId()) && !leftOut.contains(charge.clearingId()))
                 .forEach(all::add);
         return new ClearingFile(file.businessDate(), file.cutoff(), all).toCsv();
     }

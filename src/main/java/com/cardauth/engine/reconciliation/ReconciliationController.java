@@ -18,10 +18,10 @@ public class ReconciliationController {
 
     private final ReconciliationService reconciliation;
     private final InvestigationService investigations;
-    private final ExampleCases examples;
+    private final RandomExamples examples;
 
     public ReconciliationController(ReconciliationService reconciliation, InvestigationService investigations,
-                                    ExampleCases examples) {
+                                    RandomExamples examples) {
         this.reconciliation = reconciliation;
         this.investigations = investigations;
         this.examples = examples;
@@ -76,9 +76,10 @@ public class ReconciliationController {
         return reconciliation.simulateFile();
     }
 
-    /** Demo only: makes the payments for the five example cases and returns a file with them and today's other charges. */
+    /** Demo only: makes new example mismatches and returns a file with them and today's other charges. */
     @PostMapping(path = "/simulator/reconciliation-examples", produces = "text/csv")
     public String examples() {
-        return reconciliation.addUnclearedCharges(examples.create(Long.toString(System.currentTimeMillis(), 36)));
+        RandomExamples.Example example = examples.create();
+        return reconciliation.addUnclearedCharges(example.file(), example.leftOut());
     }
 }

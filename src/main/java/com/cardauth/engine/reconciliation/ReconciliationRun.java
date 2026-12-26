@@ -20,6 +20,7 @@ public record ReconciliationRun(
     /**
      * Something the two sides disagree on.
      *
+     * @param merchantName         the shop, or null for a payment we never saw
      * @param canCorrectBooks      whether our books could be brought in line with a new ledger entry
      * @param booksAction          none, hold_released, charge_recorded or charge_corrected
      * @param ledgerTransactionIds the entries the resolution added, empty if it only left a note
@@ -31,6 +32,7 @@ public record ReconciliationRun(
             String clearingId,
             String networkAuthId,
             UUID authorizationId,
+            String merchantName,
             Long approvedMinor,
             Long presentedMinor,
             long bookedMinor,
