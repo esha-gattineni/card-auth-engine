@@ -15,6 +15,29 @@ When someone taps a company card, this service says yes or no, keeps the money r
 
 One rule everywhere: the engine controls the money. Finding a problem never changes the books. A person decides, and any correction is a new ledger entry.
 
+#### Architecture
+
+```mermaid
+flowchart TB
+    shop["Card network<br/>(simulated)"]
+    you["Dashboard<br/>React"]
+    engine["Card engine<br/>Java, Spring Boot"]
+    db[("Database<br/>PostgreSQL")]
+    ai["AI investigator<br/>Python, LangGraph"]
+    model["AI model"]
+
+    shop -->|"payments and clearing files"| engine
+    engine <-->|"updates and decisions"| you
+    engine <-->|"payments and ledger"| db
+    engine <-->|"read-only lookups"| ai
+    ai <-->|"questions and answers"| model
+```
+
+- Card engine: makes every decision about money. It's the only part that touches the database.
+- Database: keeps the ledger. Entries are only ever added, never changed.
+- Dashboard: shows what's happening. A person resolves mismatches here.
+- AI investigator: runs separately and is optional. It can read records through the engine, but can't change anything.
+
 #### How one payment works
 
 Tap → Check → Hold → Charge → Reconcile
