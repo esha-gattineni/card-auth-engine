@@ -81,8 +81,9 @@ final class ReconciliationRules {
     }
 
     private static Optional<Finding> found(DiscrepancyKind kind, Facts f, String explanation) {
+        boolean approved = f.authorizationId() != null && f.status() != AuthStatus.DECLINED;
         return Optional.of(new Finding(kind, f.presentment().clearingId(), f.presentment().networkAuthId(),
-                f.authorizationId(), f.authorizationId() == null ? null : f.approvedMinor(),
+                f.authorizationId(), approved ? f.approvedMinor() : null,
                 f.presentment().amountMinor(), f.bookedMinor(), explanation));
     }
 

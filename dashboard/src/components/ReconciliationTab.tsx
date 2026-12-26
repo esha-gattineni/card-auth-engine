@@ -54,7 +54,7 @@ export function ReconciliationTab() {
         {demo && (
           <>
             <button type="button" disabled={action.busy} onClick={() => compare(api.exampleClearingFile)} className={primaryButton}>
-              {action.busy ? 'Comparing…' : 'Try the five example cases'}
+              {action.busy ? 'Comparing…' : 'Try five new examples'}
             </button>
             <button type="button" disabled={action.busy} onClick={() => compare(api.clearingFile)} className={quietButton}>
               Compare today’s file
@@ -179,7 +179,10 @@ function DiscrepancyItem({
     <li className={`rounded-lg border-l-4 bg-paper p-4 ${resolved ? 'border-approve' : 'border-decline'}`}>
       <div className="flex flex-col items-start justify-between gap-x-6 gap-y-2 sm:flex-row">
         <div className="min-w-0 max-w-[60ch]">
-          <p className="font-semibold">{KINDS[d.kind]}</p>
+          <p className="font-semibold">
+            {KINDS[d.kind]}
+            {d.merchant_name && <span className="font-normal"> at {d.merchant_name}</span>}
+          </p>
           <p className="text-sm">{d.explanation}</p>
           <p className="mt-1 font-receipt text-xs break-all text-ink-soft">{d.clearing_id ?? d.network_auth_id}</p>
         </div>

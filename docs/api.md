@@ -222,7 +222,7 @@ How it works: [reconciliation.md](reconciliation.md).
 | `GET /reconciliation/runs/{id}/investigations` | The saved AI answers for one run |
 | `GET /reconciliation/investigator` | `{ "enabled": true, "left_today": 20 }` |
 | `GET /evidence/**` | What the AI may read. Only its own key opens these |
-| `POST /simulator/reconciliation-examples` | Demo: makes the five example cases and returns the network's file for them |
+| `POST /simulator/reconciliation-examples` | Demo: makes five new example mismatches, one of each kind, and returns the network's file for them |
 | `GET /simulator/clearing-file` | Demo: today's file from a network that agrees with us |
 
 ## Ledger totals

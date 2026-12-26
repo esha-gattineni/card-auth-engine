@@ -49,6 +49,8 @@ Each record is a clearing id, the authorization it belongs to, and the amount in
 
 ## Try it
 
-The Reconciliation tab has a button, "Try the five example cases". It makes the payments with the real code and compares them with [five-cases.csv](../src/main/resources/reconciliation/five-cases.csv). The tests use exactly the same data (`ExampleCases` and `ReconciliationTest`).
+The Reconciliation tab has a button, "Try five new examples". Each press makes one mismatch of every kind, plus a few payments that agree. The shops, the amounts and what went wrong are picked at random, so no two presses are the same ([`RandomExamples`](../src/main/java/com/cardauth/engine/reconciliation/RandomExamples.java)). The payments go through the real code. Their ids don't say what went wrong, so the AI has to find out from the records.
+
+Most tests use fixed payments instead, so they always know the right answer (`ExampleCases` and [five-cases.csv](../src/test/resources/reconciliation/five-cases.csv)).
 
 Refunds aren't compared yet, only charges.

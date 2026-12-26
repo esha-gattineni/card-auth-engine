@@ -65,7 +65,7 @@ make investigator
 make dashboard                              # 3. the dashboard, at localhost:5173
 ```
 
-Then open the Reconciliation tab, press "Try the five example cases" and ask the AI about one. Each question makes real, paid model calls.
+Then open the Reconciliation tab, press "Try five new examples" and ask the AI about one. Each question makes real, paid model calls.
 
 ## Settings
 
