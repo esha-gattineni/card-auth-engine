@@ -17,21 +17,10 @@ One rule everywhere: the engine controls the money. Finding a problem never chan
 
 #### Architecture
 
-```mermaid
-flowchart TB
-    shop["Card network<br/>(simulated)"]
-    you["Dashboard<br/>React"]
-    engine["Card engine<br/>Java, Spring Boot"]
-    db[("Database<br/>PostgreSQL")]
-    ai["AI investigator<br/>Python, LangGraph"]
-    model["AI model"]
-
-    shop -->|"payments and clearing files"| engine
-    engine <-->|"updates and decisions"| you
-    engine <-->|"payments and ledger"| db
-    engine <-->|"read-only lookups"| ai
-    ai <-->|"questions and answers"| model
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img src="docs/architecture-light.svg" alt="The card network sends payments and clearing files to the card engine. The engine works with the dashboard, the database and the AI investigator, which asks an AI model.">
+</picture>
 
 - Card engine: makes every decision about money. It's the only part that touches the database.
 - Database: keeps the ledger. Entries are only ever added, never changed.
