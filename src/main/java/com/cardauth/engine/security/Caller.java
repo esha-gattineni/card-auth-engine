@@ -9,7 +9,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * Who is making this request. Always built from the token, never from anything in the request body.
  *
  * @param companyId the only company this caller may see; null = every company
- * @param expiresAt when the token stops working; null = never (the network's key)
+ * @param expiresAt when the token stops working; null = never (the network's and the investigator's keys)
  */
 public record Caller(UUID userId, String name, Role role, UUID companyId, OffsetDateTime expiresAt) {
 

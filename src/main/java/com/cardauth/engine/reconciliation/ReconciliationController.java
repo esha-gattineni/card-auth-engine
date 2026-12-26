@@ -17,10 +17,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class ReconciliationController {
 
     private final ReconciliationService reconciliation;
+    private final InvestigationService investigations;
     private final ExampleCases examples;
 
-    public ReconciliationController(ReconciliationService reconciliation, ExampleCases examples) {
+    public ReconciliationController(ReconciliationService reconciliation, InvestigationService investigations,
+                                    ExampleCases examples) {
         this.reconciliation = reconciliation;
+        this.investigations = investigations;
         this.examples = examples;
     }
 
@@ -49,6 +52,22 @@ public class ReconciliationController {
     @PostMapping("/reconciliation/discrepancies/{id}/resolve")
     public ReconciliationRun resolve(@PathVariable UUID id, @Valid @RequestBody Resolution request) {
         return reconciliation.resolve(id, Caller.current(), request.note(), request.correctBooks());
+    }
+
+    /** Asks the AI what probably happened. Takes a few seconds, and only gives advice. */
+    @PostMapping("/reconciliation/discrepancies/{id}/investigate")
+    public Investigation investigate(@PathVariable UUID id) {
+        return investigations.investigate(id, Caller.current());
+    }
+
+    @GetMapping("/reconciliation/runs/{id}/investigations")
+    public List<Investigation> investigations(@PathVariable UUID id) {
+        return investigations.forRun(id);
+    }
+
+    @GetMapping("/reconciliation/investigator")
+    public InvestigationService.Availability investigator() {
+        return investigations.availability();
     }
 
     /** Demo only: today's file from a network that agrees with us about everything. */

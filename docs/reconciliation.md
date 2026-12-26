@@ -27,6 +27,8 @@ An approval counts as missing after 3 days (`CLEARING_DUE_DAYS`). Before that, i
 
 **Tips.** A restaurant can charge up to 20% more than we approved. If our books already accepted that charge, both sides agree and nothing is reported. If they didn't, it's an amount mismatch. A correction can't go above the 20% either.
 
+The AI can look into any of these and suggest what to do. See [investigator.md](investigator.md).
+
 ## Finding is separate from fixing
 
 1. **Find.** Comparing a file only writes down the differences and why. It never moves money.

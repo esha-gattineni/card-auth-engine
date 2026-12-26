@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Discrepancy, type DiscrepancyKind, type ReconciliationRun } from '../lib/api'
+import { api, type Discrepancy, type DiscrepancyKind, type Investigation, type ReconciliationRun } from '../lib/api'
 import { clock, money } from '../lib/format'
 import { useSession } from '../lib/session'
+import { InvestigationPanel } from './InvestigationPanel'
 import { Empty, field, Figure, primaryButton, quietButton, Status, TabIntro, useAction } from './tabParts'
 
 const KINDS: Record<DiscrepancyKind, string> = {
@@ -110,6 +111,17 @@ export function ReconciliationTab() {
 
 function Result({ run, onRun }: { run: ReconciliationRun; onRun: (run: ReconciliationRun) => void }) {
   const discrepancies = run.discrepancies ?? []
+  const [aiEnabled, setAiEnabled] = useState(false)
+  const [answers, setAnswers] = useState<Record<string, Investigation>>({})
+  useEffect(() => {
+    api.investigator().then((ai) => setAiEnabled(ai.enabled)).catch(() => {}) // off, or an older server
+  }, [])
+  useEffect(() => {
+    api
+      .investigations(run.id)
+      .then((saved) => setAnswers((now) => ({ ...now, ...Object.fromEntries(saved.map((a) => [a.discrepancy_id, a])) })))
+      .catch(() => {})
+  }, [run.id])
   return (
     <section aria-labelledby="result-title" aria-live="polite">
       <h3 id="result-title" className="mb-3 text-lg font-semibold">
@@ -126,7 +138,18 @@ function Result({ run, onRun }: { run: ReconciliationRun; onRun: (run: Reconcili
       ) : (
         <ul className="mt-5 space-y-3">
           {discrepancies.map((d) => (
-            <DiscrepancyItem key={d.id} item={d} onRun={onRun} />
+            <DiscrepancyItem
+              key={d.id}
+              item={d}
+              onRun={onRun}
+              answer={answers[d.id]}
+              onInvestigate={
+                aiEnabled ? async () => {
+                  const answer = await api.investigate(d.id)
+                  setAnswers((now) => ({ ...now, [d.id]: answer }))
+                } : undefined
+              }
+            />
           ))}
         </ul>
       )}
@@ -134,11 +157,23 @@ function Result({ run, onRun }: { run: ReconciliationRun; onRun: (run: Reconcili
   )
 }
 
-function DiscrepancyItem({ item: d, onRun }: { item: Discrepancy; onRun: (run: ReconciliationRun) => void }) {
+function DiscrepancyItem({
+  item: d,
+  onRun,
+  answer,
+  onInvestigate,
+}: {
+  item: Discrepancy
+  onRun: (run: ReconciliationRun) => void
+  answer?: Investigation
+  /** Missing when the AI investigator isn't set up */
+  onInvestigate?: () => Promise<void>
+}) {
   const [open, setOpen] = useState(false)
   const [note, setNote] = useState('')
   const [correct, setCorrect] = useState(false)
   const { busy, run, errorNote } = useAction()
+  const ai = useAction()
   const resolved = d.resolved_at !== undefined
   return (
     <li className={`rounded-lg border-l-4 bg-paper p-4 ${resolved ? 'border-approve' : 'border-decline'}`}>
@@ -154,6 +189,7 @@ function DiscrepancyItem({ item: d, onRun }: { item: Discrepancy; onRun: (run: R
           <Amount label="Our books" cents={d.booked_minor} />
         </dl>
       </div>
+      {answer && <InvestigationPanel answer={answer} />}
       {resolved ? (
         <p className="mt-2 text-sm">
           <span className="font-semibold text-approve">Resolved by {d.resolved_by}:</span> {d.resolution_note}
@@ -192,11 +228,19 @@ function DiscrepancyItem({ item: d, onRun }: { item: Discrepancy; onRun: (run: R
           )}
         </form>
       ) : (
-        <button type="button" onClick={() => setOpen(true)} className="mt-2 text-sm font-semibold text-cobalt underline">
-          Resolve
-        </button>
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-cobalt underline">
+            Resolve
+          </button>
+          {onInvestigate && !answer && (
+            <button type="button" disabled={ai.busy} onClick={() => ai.run(onInvestigate)} className={quietButton}>
+              {ai.busy ? 'Investigating…' : 'Ask AI to investigate'}
+            </button>
+          )}
+        </div>
       )}
       {errorNote}
+      {ai.errorNote}
     </li>
   )
 }

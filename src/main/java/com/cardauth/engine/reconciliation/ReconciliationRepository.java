@@ -234,6 +234,13 @@ class ReconciliationRepository {
                 .list();
     }
 
+    Optional<Discrepancy> findDiscrepancy(UUID id) {
+        return jdbc.sql("SELECT * FROM discrepancies WHERE id = :id")
+                .param("id", id)
+                .query((rs, row) -> mapDiscrepancy(rs))
+                .optional();
+    }
+
     // ---- resolving --------------------------------------------------------
 
     Optional<Discrepancy> lockDiscrepancy(UUID id) {

@@ -32,6 +32,12 @@ app:
   admin:
     email: ${ADMIN_EMAIL:}
     password: ${ADMIN_PASSWORD:}
+  # The AI investigator (investigator/). Empty = off, and the dashboard hides its button.
+  investigator:
+    url: ${INVESTIGATOR_URL:}
+    key: ${INVESTIGATOR_KEY:}
+    daily-limit: ${INVESTIGATOR_DAILY_LIMIT:20}
+    timeout-seconds: ${INVESTIGATOR_TIMEOUT_SECONDS:90}
   simulator:
     auto-start: ${SIMULATOR_AUTO_START:false}
     interval-ms: ${SIMULATOR_INTERVAL_MS:1500}

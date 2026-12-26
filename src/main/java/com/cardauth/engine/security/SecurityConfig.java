@@ -39,7 +39,8 @@ public class SecurityConfig {
                 // Safe to turn off: the token is a header our own page adds, not a cookie browsers send by themselves
                 .csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .addFilterBefore(new TokenFilter(accounts, properties.networkApiKey()), AuthorizationFilter.class)
+                .addFilterBefore(new TokenFilter(accounts, properties.networkApiKey(),
+                        properties.investigator().key()), AuthorizationFilter.class)
                 .authorizeHttpRequests(a -> {
                     // The end of a live stream; the request itself was already checked
                     a.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll();
@@ -58,6 +59,9 @@ public class SecurityConfig {
                         a.requestMatchers("/users").hasRole(ISSUER);
                     }
                     a.requestMatchers("/network/**").hasRole(Role.NETWORK.name());
+                    // Read-only, and the only thing the AI's key opens
+                    a.requestMatchers(GET, "/evidence/**").hasRole(Role.INVESTIGATOR.name());
+                    a.requestMatchers("/evidence/**").denyAll();
                     a.requestMatchers(POST, "/companies").hasRole(ISSUER);
                     // The network's files list every company's payments, so only the bank's staff see and resolve them
                     a.requestMatchers("/reconciliation/**").hasRole(ISSUER);

@@ -1,9 +1,9 @@
 DB_EXEC = docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U cardauth -d cardauth
 
-.PHONY: help up down run test dashboard db-reset db-migrate db-seed test-db psql loadtest
+.PHONY: help up down run test dashboard test-investigator eval db-reset db-migrate db-seed test-db psql loadtest
 
 help:          ## list commands
-	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-17s %s\n", $$1, $$2}'
 
 up:            ## start Postgres
 	docker compose up -d --wait
@@ -19,6 +19,15 @@ dashboard:     ## start the dashboard on :5173, reachable from phones on your Wi
 
 test:          ## run all Java tests (Docker must be running)
 	./mvnw test
+
+investigator/.venv: investigator/requirements-dev.txt investigator/requirements.txt
+	python3 -m venv $@ && $@/bin/pip install -q -r $< && touch $@
+
+test-investigator: investigator/.venv ## test the AI investigator with a stand-in model (free)
+	cd investigator && .venv/bin/python -m pytest -q
+
+eval: investigator/.venv ## score the AI investigator with the real model (costs money)
+	cd investigator && .venv/bin/python -m evals.run
 
 db-reset:      ## wipe the database, rebuild tables, load demo data
 	docker compose down -v

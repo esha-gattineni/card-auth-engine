@@ -258,6 +258,16 @@ export interface Discrepancy {
   ledger_transaction_ids: string[]
 }
 
+/** The AI investigator's answer about one discrepancy. Advice only. */
+export interface Investigation {
+  id: string
+  discrepancy_id: string
+  cause: string
+  summary: string
+  evidence: { id: string; says: string }[]
+  recommendation: 'correct_books' | 'ask_network' | 'note_only' | 'person_must_look'
+}
+
 /** One clearing file compared with our books. */
 export interface ReconciliationRun {
   id: string
@@ -413,6 +423,9 @@ export const api = {
   reconciliationRun: (id: string) => request<ReconciliationRun>(`/reconciliation/runs/${id}`),
   resolveDiscrepancy: (id: string, note: string, correctBooks: boolean) =>
     send<ReconciliationRun>('POST', `/reconciliation/discrepancies/${id}/resolve`, { note, correct_books: correctBooks }),
+  investigator: () => request<{ enabled: boolean; left_today: number }>('/reconciliation/investigator'),
+  investigations: (runId: string) => request<Investigation[]>(`/reconciliation/runs/${runId}/investigations`),
+  investigate: (id: string) => send<Investigation>('POST', `/reconciliation/discrepancies/${id}/investigate`),
   cardTestingAttack: () => send<AttackResult>('POST', '/simulator/card-testing-attack'),
 }
 

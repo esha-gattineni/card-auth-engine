@@ -15,7 +15,8 @@ public record AppProperties(
         Cors cors,
         Risk risk,
         String networkApiKey,
-        Admin admin) {
+        Admin admin,
+        Investigator investigator) {
 
     /**
      * @param enabled       demo mode: visitors sign in without a password, and the simulator, phone
@@ -27,6 +28,19 @@ public record AppProperties(
 
     /** The first admin account, created on startup when there are no users yet. */
     public record Admin(String email, String password) {
+    }
+
+    /**
+     * The AI investigator service. Off until it has both an address and a key.
+     *
+     * @param key        shared with the service; it only opens the read-only /evidence addresses here
+     * @param dailyLimit investigations a day for everyone together, because each one costs money
+     */
+    public record Investigator(String url, String key, int dailyLimit, int timeoutSeconds) {
+
+        public boolean enabled() {
+            return url != null && !url.isBlank() && key != null && !key.isBlank();
+        }
     }
 
     /** The fake card network. {@code autoStart} sends a swipe every {@code intervalMs}. */
