@@ -42,16 +42,30 @@ Always giving the commonest answer for each kind of mismatch, without looking an
 **It hasn't been scored with a real model yet.** To do it:
 
 ```bash
-cd investigator
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 export INVESTIGATOR_MODEL=provider:model    # see below
 export OPENAI_API_KEY=...                   # or ANTHROPIC_API_KEY
-.venv/bin/python -m evals.run
+make eval
 ```
 
 This makes real, paid model calls. Every answer is saved in `investigator/results/`.
 
 The free tests (`make test-investigator`) use a stand-in for the model. They prove the checks and the limits, not how clever the AI is.
+
+## Try it on your computer
+
+You need what the engine needs, plus Python 3.10 or newer and an AI key. Use three terminals:
+
+```bash
+make run-with-ai                            # 1. the engine
+
+export INVESTIGATOR_MODEL=provider:model    # 2. the investigator
+export OPENAI_API_KEY=...                   #    or ANTHROPIC_API_KEY
+make investigator
+
+make dashboard                              # 3. the dashboard, at localhost:5173
+```
+
+Then open the Reconciliation tab, press "Try the five example cases" and ask the AI about one. Each question makes real, paid model calls.
 
 ## Settings
 

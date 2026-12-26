@@ -1,6 +1,6 @@
 DB_EXEC = docker compose exec -T db psql -v ON_ERROR_STOP=1 -q -U cardauth -d cardauth
 
-.PHONY: help up down run test dashboard test-investigator eval db-reset db-migrate db-seed test-db psql loadtest
+.PHONY: help up down run test dashboard run-with-ai investigator test-investigator eval db-reset db-migrate db-seed test-db psql loadtest
 
 help:          ## list commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-17s %s\n", $$1, $$2}'
@@ -13,6 +13,14 @@ down:          ## stop everything
 
 run: up        ## start the API on :8080 with the demo data (creates tables on first start)
 	DEMO_MODE=true NETWORK_API_KEY=local-network-key ./mvnw spring-boot:run
+
+run-with-ai: export INVESTIGATOR_URL = http://localhost:8090
+run-with-ai: export INVESTIGATOR_KEY = local-investigator-key
+run-with-ai: run ## like run, with the AI button on (start `make investigator` too)
+
+investigator: investigator/.venv ## start the AI investigator on :8090 (needs INVESTIGATOR_MODEL and your AI key)
+	cd investigator && ENGINE_URL=http://localhost:8080 INVESTIGATOR_KEY=local-investigator-key \
+		.venv/bin/uvicorn app:app --port 8090
 
 dashboard:     ## start the dashboard on :5173, reachable from phones on your Wi-Fi (run `make run` first)
 	cd dashboard && npm install && npm run dev -- --host
