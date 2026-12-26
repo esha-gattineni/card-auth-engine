@@ -8,7 +8,9 @@ public enum Role {
     /** Runs one company's cards and money. */
     FINANCE_ADMIN,
     /** The card network's systems, signed in with an API key. */
-    NETWORK;
+    NETWORK,
+    /** The AI investigator, signed in with its own key. It can only read evidence. */
+    INVESTIGATOR;
 
     @JsonValue
     public String dbValue() {

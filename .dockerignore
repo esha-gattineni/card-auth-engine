@@ -2,6 +2,7 @@ target/
 dashboard/
 docs/
 loadtest/
+investigator/
 .git/
 .github/
 *.md

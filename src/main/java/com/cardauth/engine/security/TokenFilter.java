@@ -20,10 +20,12 @@ class TokenFilter extends OncePerRequestFilter {
 
     private final AccountService accounts;
     private final byte[] networkKeyHash; // null = no network may connect
+    private final byte[] investigatorKeyHash; // null = no AI may connect
 
-    TokenFilter(AccountService accounts, String networkApiKey) {
+    TokenFilter(AccountService accounts, String networkApiKey, String investigatorKey) {
         this.accounts = accounts;
-        this.networkKeyHash = networkApiKey == null || networkApiKey.isBlank() ? null : hash(networkApiKey);
+        this.networkKeyHash = hashOrNull(networkApiKey);
+        this.investigatorKeyHash = hashOrNull(investigatorKey);
     }
 
     static String bearer(String header) {
@@ -45,12 +47,19 @@ class TokenFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    /** The network's key is checked in memory, so signing in adds no database call to a swipe. */
+    /** Both keys are checked in memory, so signing in adds no database call to a swipe. */
     private Optional<Caller> find(String token) {
         if (networkKeyHash != null && MessageDigest.isEqual(networkKeyHash, hash(token))) {
             return Optional.of(new Caller(null, "Card network", Role.NETWORK, null, null));
         }
+        if (investigatorKeyHash != null && MessageDigest.isEqual(investigatorKeyHash, hash(token))) {
+            return Optional.of(new Caller(null, "AI investigator", Role.INVESTIGATOR, null, null));
+        }
         return accounts.findCaller(token);
+    }
+
+    private static byte[] hashOrNull(String key) {
+        return key == null || key.isBlank() ? null : hash(key);
     }
 
     private static byte[] hash(String value) {

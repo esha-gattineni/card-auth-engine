@@ -11,9 +11,32 @@ When someone taps a company card, this service says yes or no, keeps the money r
 1. Approves payments safely. Two cards can go for the last $100 at once, or a shop can send the same payment twice. The money is only used once.
 2. Survives crashes. Approvals made during an outage are saved before the shop hears "yes".
 3. Reconciles. It compares the card network's clearing records with its own and explains every difference.
-4. Investigates with AI *(planned)*. An agent gathers the evidence behind a mismatch and suggests what to do.
+4. Investigates with AI. An agent looks up the records behind a mismatch and suggests what to do.
 
 One rule everywhere: the engine controls the money. Finding a problem never changes the books. A person decides, and any correction is a new ledger entry.
+
+#### Architecture
+
+```mermaid
+flowchart TB
+    shop["Card network<br/>(simulated)"]
+    you["Dashboard<br/>React"]
+    engine["Card engine<br/>Java, Spring Boot"]
+    db[("Database<br/>PostgreSQL")]
+    ai["AI investigator<br/>Python, LangGraph"]
+    model["AI model"]
+
+    shop -->|"payments and clearing files"| engine
+    engine <-->|"updates and decisions"| you
+    engine <-->|"payments and ledger"| db
+    engine <-->|"read-only lookups"| ai
+    ai <-->|"questions and answers"| model
+```
+
+- Card engine: makes every decision about money. It's the only part that touches the database.
+- Database: keeps the ledger. Entries are only ever added, never changed.
+- Dashboard: shows what's happening. A person resolves mismatches here.
+- AI investigator: runs separately and is optional. It can read records through the engine, but can't change anything.
 
 #### How one payment works
 
@@ -44,9 +67,15 @@ Crash test: 20 payments were approved during an outage, then the server was forc
 
 More: [how reconciliation works](docs/reconciliation.md).
 
-#### AI investigator (planned)
+#### AI investigator
 
-A LangGraph agent will read a mismatch's history through read-only tools, cite the records it used, and recommend a next step. It will have no way to move money or close a case. It will be scored on 30 to 50 cases with known answers, including ones that try to trick it.
+Press "Ask AI to investigate" on a mismatch. A LangGraph agent looks up the payment, the network's records and the ledger, then says what probably happened, which records show it, and what to do next.
+
+- It can't move money or close a case. Its key only opens read-only addresses.
+- Plain code checks every answer. A record or an amount it made up is refused.
+- There are 42 test cases with known answers, including six that try to trick it. It hasn't been scored with a real model yet.
+
+It's off until you add an AI key. More: [how the investigator works](docs/investigator.md).
 
 #### Run it
 
@@ -55,7 +84,8 @@ You need Java 21, Docker and Node 20+.
 ```
 make run         # the engine
 make dashboard   # the dashboard, at localhost:5173
-make test        # all the tests
+make test        # all the Java tests
+make test-investigator   # the AI's tests, free to run
 ```
 
 #### Limits

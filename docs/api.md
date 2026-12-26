@@ -218,6 +218,10 @@ How it works: [reconciliation.md](reconciliation.md).
 | `GET /reconciliation/runs?limit=20` | Recent runs, without their discrepancies |
 | `GET /reconciliation/runs/{id}` | One run. Shows at most 100 discrepancies of each kind |
 | `POST /reconciliation/discrepancies/{id}/resolve` `{ "note", "correct_books": false }` | Records the signed-in person's decision, once. With `correct_books`, also adds the ledger entry. `409` if it's already resolved or the books changed since, `422` if there's nothing to correct |
+| `POST /reconciliation/discrepancies/{id}/investigate` | Asks the AI what probably happened. Returns `cause`, `summary`, `evidence` and `recommendation`, and changes nothing. Asking again returns the saved answer. `429` at the daily limit, `503` if it isn't set up, `502` if the AI couldn't finish |
+| `GET /reconciliation/runs/{id}/investigations` | The saved AI answers for one run |
+| `GET /reconciliation/investigator` | `{ "enabled": true, "left_today": 20 }` |
+| `GET /evidence/**` | What the AI may read. Only its own key opens these |
 | `POST /simulator/reconciliation-examples` | Demo: makes the five example cases and returns the network's file for them |
 | `GET /simulator/clearing-file` | Demo: today's file from a network that agrees with us |
 

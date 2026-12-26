@@ -4,13 +4,14 @@ Every request says who is asking, and the engine checks two things: may this **r
 
 ## Who can do what
 
-| | Bank admin | Company finance admin | Card network |
-|---|---|---|---|
-| See companies, cards and payments | all | their own | no |
-| Change cards and rules, top up | all | their own | no |
-| Reconcile, and resolve differences | yes | no | no |
-| Approve, charge, cancel, refund payments | no | no | yes |
-| Demo buttons that affect everyone | yes, in the demo | no | no |
+| | Bank admin | Company finance admin | Card network | AI investigator |
+|---|---|---|---|---|
+| See companies, cards and payments | all | their own | no | no |
+| Change cards and rules, top up | all | their own | no | no |
+| Reconcile, and resolve differences | yes | no | no | no |
+| Read the evidence behind a difference | in the dashboard | no | no | yes, and nothing else |
+| Approve, charge, cancel, refund payments | no | no | yes | no |
+| Demo buttons that affect everyone | yes, in the demo | no | no | no |
 
 ## How it works
 
@@ -21,7 +22,7 @@ Every request says who is asking, and the engine checks two things: may this **r
 
 The live stream follows the same rule: a company only hears about its own payments.
 
-The card network is a system, not a person, so it uses a key (`NETWORK_API_KEY`). It's checked in memory, so signing in adds no database call to a payment.
+The card network is a system, not a person, so it uses a key (`NETWORK_API_KEY`). It's checked in memory, so signing in adds no database call to a payment. The AI investigator has its own key (`INVESTIGATOR_KEY`), which can only read.
 
 When someone resolves a reconciliation difference, their name comes from the login. The request can't choose it.
 
