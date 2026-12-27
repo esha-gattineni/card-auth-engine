@@ -1,6 +1,6 @@
 # Design decisions
 
-Short notes on why things are built this way. Interviewers ask about exactly these, so keep this file updated as you go.
+Short notes on why things are built this way.
 
 **1. Money is stored as integer cents.**
 Floats can't represent amounts like 0.10 exactly, so they round wrong. `bigint` cents never do. In Java, the `Money` type wraps a `long` of cents, throws on overflow instead of wrapping around, and refuses to add USD to EUR.
@@ -84,7 +84,7 @@ Comparing a clearing file never moves money. A person resolves each difference o
 **27. Closed unless opened.**
 Any endpoint not listed in `SecurityConfig` needs a sign-in, and a test calls every endpoint in the app without one. Another company's card or payment answers `404`, the same as one that doesn't exist. Tokens are random and only their hash is stored, so signing out works at once. Details: [security.md](security.md).
 
-## Known simplifications (say these out loud in interviews)
+## Known simplifications
 - The public demo lets anyone sign in without a password. A real issuer would also authenticate the network with mutual TLS rather than one shared key, and limit repeated sign-in attempts.
 - The two system accounts (funding source, network settlement) are "hot rows": every top-up locks one, every capture locks the other. At real scale you'd split them per partition or stop tracking a running balance on them.
 - One currency (USD).
