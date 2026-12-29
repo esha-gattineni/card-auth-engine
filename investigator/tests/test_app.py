@@ -44,3 +44,11 @@ def test_answers_the_engine(client):
 @pytest.mark.parametrize("header", [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "Bearer "}])
 def test_nobody_else_can_spend_the_money(client, header):
     assert client.post("/investigate", json={"discrepancy_id": ID}, headers=header).status_code == 401
+
+
+def test_a_strangers_body_is_never_read(client):
+    def body():
+        raise AssertionError("read the body")
+        yield b""
+
+    assert client.post("/investigate", content=body()).status_code == 401

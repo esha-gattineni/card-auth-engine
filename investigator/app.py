@@ -2,12 +2,14 @@
 
 import hmac
 import os
+from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
@@ -40,9 +42,13 @@ def engine() -> httpx.Client:
     )
 
 
-def only_the_engine(authorization: Annotated[str, Header()] = "") -> None:
-    if not hmac.compare_digest(authorization.encode(), f"Bearer {_setting('INVESTIGATOR_KEY')}".encode()):
-        raise HTTPException(401, "Wrong key")
+@app.middleware("http")
+async def only_the_engine(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """Checked before the body is read, so a stranger can't fill the memory with a huge one."""
+    given = request.headers.get("authorization", "").encode()
+    if request.url.path != "/health" and not hmac.compare_digest(given, f"Bearer {_setting('INVESTIGATOR_KEY')}".encode()):
+        return JSONResponse({"detail": "Wrong key"}, 401)
+    return await call_next(request)
 
 
 class Question(BaseModel):
@@ -54,7 +60,7 @@ def health() -> dict:
     return {"status": "UP"}
 
 
-@app.post("/investigate", dependencies=[Depends(only_the_engine)])
+@app.post("/investigate")
 def answer(
     question: Question,
     llm: Annotated[BaseChatModel, Depends(model)],

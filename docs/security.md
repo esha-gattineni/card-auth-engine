@@ -26,12 +26,26 @@ The card network is a system, not a person, so it uses a key (`NETWORK_API_KEY`)
 
 When someone resolves a reconciliation difference, their name comes from the login. The request can't choose it.
 
+## Limits
+
+**Wrong sign-ins**, counted over 15 minutes. After that, even the right password gets `429` until the oldest ones stop counting.
+
+| Who is guessing | Wrong tries allowed |
+|---|---|
+| One address, one account | 5 |
+| One address, any accounts | 20 |
+| Any addresses, one account | 50 |
+
+The last one is higher so a stranger can't easily lock you out. Signing in correctly clears your earlier typos. Behind a host like Railway, the visitor's address comes from the last entry the proxy adds to `X-Forwarded-For`, so a visitor can't make one up.
+
+**Request size.** A clearing file can be 2 MB (`CLEARING_FILE_MAX_SIZE`) and anything else 64 KB. The server stops reading at the limit and answers `413`. Three files can be compared at once, so uploads can't use up the database connections payments need.
+
 ## The demo
 
 With `DEMO_MODE=true`, visitors are signed in without a password as the bank's admin and can switch to a company to see its view. The simulator, phone payments and the outage switch only work in this mode. It's **off by default**. Never turn it on with real data.
 
 ## What's missing
 
-Limits on repeated sign-in attempts, password resets and two-step sign-in. The network's key would be mutual TLS at a real bank.
+Password resets and two-step sign-in. The network's key would be mutual TLS at a real bank.
 
-`LoginsTest` calls every endpoint without a sign-in, and every company, card and payment endpoint as the wrong company.
+`LimitsTest` covers the limits. `LoginsTest` calls every endpoint without a sign-in, and every company, card and payment endpoint as the wrong company.

@@ -14,11 +14,11 @@ Clickable docs generated from the code: `GET /swagger-ui.html`.
 
 ## Signing in
 
-Send `Authorization: Bearer <token>` with every request. `401 not_signed_in` means there's no valid token, `403 not_allowed` means the role can't do it. `/network/**` takes the network's key instead of a person's token.
+Send `Authorization: Bearer <token>` with every request. `401 not_signed_in` means there's no valid token, `403 not_allowed` means the role can't do it. `/network/**` takes the network's key instead of a person's token. `413 too_large` means the body is over 64 KB (2 MB for a clearing file).
 
 | Endpoint | What it does |
 |---|---|
-| `POST /auth/login` `{ "email", "password" }` | Returns `token`, `expires_at`, `role`, `name` and, for a company's user, `company_id` |
+| `POST /auth/login` `{ "email", "password" }` | Returns `token`, `expires_at`, `role`, `name` and, for a company's user, `company_id`. `429 too_many_logins` after too many wrong tries |
 | `POST /auth/logout` | The token stops working at once |
 | `GET /auth/demo-users`, `POST /auth/demo-login` `{ "email" }` | Demo only: sign in without a password |
 | `POST /users` `{ "email", "name", "password", "company_id" }` | Bank admin only, and not in the demo. Leave out `company_id` for another bank admin |
@@ -214,7 +214,7 @@ How it works: [reconciliation.md](reconciliation.md).
 
 | Endpoint | What it does |
 |---|---|
-| `POST /reconciliation/files` (body: the file, `text/csv`) | Compares a clearing file with our books and returns the run with its `discrepancies`. The same file again returns the first result. `400 invalid_clearing_file` if it's cut short or unreadable |
+| `POST /reconciliation/files` (body: the file, `text/csv`) | Compares a clearing file with our books and returns the run with its `discrepancies`. The same file again returns the first result. `400 invalid_clearing_file` if it's cut short or unreadable, `429 too_many_files` if three are already being compared |
 | `GET /reconciliation/runs?limit=20` | Recent runs, without their discrepancies |
 | `GET /reconciliation/runs/{id}` | One run. Shows at most 100 discrepancies of each kind |
 | `POST /reconciliation/discrepancies/{id}/resolve` `{ "note", "correct_books": false }` | Records the signed-in person's decision, once. With `correct_books`, also adds the ledger entry. `409` if it's already resolved or the books changed since, `422` if there's nothing to correct |
