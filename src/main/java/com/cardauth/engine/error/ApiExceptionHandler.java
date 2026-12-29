@@ -44,6 +44,9 @@ public class ApiExceptionHandler {
     ResponseEntity<ErrorBody> handleUnreadable(HttpMessageNotReadableException e) {
         // A value our own records rejected (e.g. a bad merchant code): show that message
         for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ApiException api) { // the body was too large
+                return handleApi(api);
+            }
             if (t instanceof IllegalArgumentException) {
                 return respond(HttpStatus.BAD_REQUEST, "invalid_request", t.getMessage());
             }

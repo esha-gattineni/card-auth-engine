@@ -1,11 +1,14 @@
 package com.cardauth.engine.reconciliation;
 
+import com.cardauth.engine.error.ApiException;
 import com.cardauth.engine.security.Caller;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Semaphore;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,6 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class ReconciliationController {
 
+    /** Each file being compared holds a database connection, and payments need those too. */
+    static final int FILES_AT_ONCE = 3;
+
+    private final Semaphore fileSlots = new Semaphore(FILES_AT_ONCE);
     private final ReconciliationService reconciliation;
     private final InvestigationService investigations;
     private final RandomExamples examples;
@@ -35,7 +42,15 @@ public class ReconciliationController {
     /** The network's clearing file, as text. Sending the same file again is safe. */
     @PostMapping(path = "/reconciliation/files", consumes = {"text/csv", "text/plain"})
     public ReconciliationRun process(@RequestBody String file) {
-        return reconciliation.process(file);
+        if (!fileSlots.tryAcquire()) {
+            throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "too_many_files",
+                    "Other files are being compared right now. Try again in a moment");
+        }
+        try {
+            return reconciliation.process(file);
+        } finally {
+            fileSlots.release();
+        }
     }
 
     @GetMapping("/reconciliation/runs")

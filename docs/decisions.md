@@ -85,7 +85,7 @@ Comparing a clearing file never moves money. A person resolves each difference o
 Any endpoint not listed in `SecurityConfig` needs a sign-in, and a test calls every endpoint in the app without one. Another company's card or payment answers `404`, the same as one that doesn't exist. Tokens are random and only their hash is stored, so signing out works at once. Details: [security.md](security.md).
 
 ## Known simplifications
-- The public demo lets anyone sign in without a password. A real issuer would also authenticate the network with mutual TLS rather than one shared key, and limit repeated sign-in attempts.
+- The public demo lets anyone sign in without a password. A real issuer would also authenticate the network with mutual TLS rather than one shared key.
 - The two system accounts (funding source, network settlement) are "hot rows": every top-up locks one, every capture locks the other. At real scale you'd split them per partition or stop tracking a running balance on them.
 - One currency (USD).
 - The card network is simulated; there's no real Visa or Mastercard connection.

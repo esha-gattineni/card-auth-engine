@@ -5,6 +5,8 @@ import { useSession } from '../lib/session'
 import { InvestigationPanel } from './InvestigationPanel'
 import { Empty, field, Figure, primaryButton, quietButton, Status, TabIntro, useAction } from './tabParts'
 
+const MAX_FILE_BYTES = 2 * 1024 * 1024 // the same as app.limits.clearing-file in application.yml
+
 const KINDS: Record<DiscrepancyKind, string> = {
   missing_clearing: 'Missing clearing',
   unmatched_presentment: 'Unmatched presentment',
@@ -36,6 +38,12 @@ export function ReconciliationTab() {
       .then((r) => (r[0] ? api.reconciliationRun(r[0].id).then((latest) => setRun((current) => current ?? latest)) : undefined))
       .catch(() => {})
   }, [loadRuns])
+
+  // Checked here too: a server that stops reading halfway looks like a lost connection to the browser
+  const readFile = async (file: File) => {
+    if (file.size > MAX_FILE_BYTES) throw new Error('This file is too large. The limit is 2 MB')
+    return file.text()
+  }
 
   const compare = (file: () => Promise<string>) =>
     action.run(async () => {
@@ -70,7 +78,7 @@ export function ReconciliationTab() {
             onChange={(e) => {
               const file = e.target.files?.[0]
               e.target.value = '' // so the same file can be picked again
-              if (file) void compare(() => file.text())
+              if (file) void compare(() => readFile(file))
             }}
           />
         </label>

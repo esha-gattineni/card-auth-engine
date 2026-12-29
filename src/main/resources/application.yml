@@ -10,11 +10,16 @@ spring:
       maximum-pool-size: ${DB_POOL_SIZE:20}
   flyway:
     enabled: true   # creates/updates the tables on startup
+  servlet:
+    multipart:
+      enabled: false   # nothing here takes multipart uploads
   jackson:
     property-naming-strategy: SNAKE_CASE   # amount_minor, not amountMinor (matches docs/api.md)
     default-property-inclusion: non_null
 
 server:
+  # Behind a host's proxy, use the visitor's address it passes on. Only believed from private addresses.
+  forward-headers-strategy: native
   port: ${PORT:8080}
 
 # Business rules and switches (see docs/decisions.md)
@@ -38,6 +43,10 @@ app:
     key: ${INVESTIGATOR_KEY:}
     daily-limit: ${INVESTIGATOR_DAILY_LIMIT:20}
     timeout-seconds: ${INVESTIGATOR_TIMEOUT_SECONDS:90}
+  # The largest request bodies we read. A bigger one gets 413.
+  limits:
+    body: 64KB
+    clearing-file: ${CLEARING_FILE_MAX_SIZE:2MB}
   simulator:
     auto-start: ${SIMULATOR_AUTO_START:false}
     interval-ms: ${SIMULATOR_INTERVAL_MS:1500}

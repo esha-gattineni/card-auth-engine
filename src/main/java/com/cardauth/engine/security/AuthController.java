@@ -3,6 +3,7 @@ package com.cardauth.engine.security;
 import com.cardauth.engine.config.AppProperties;
 import com.cardauth.engine.security.AccountService.Session;
 import com.cardauth.engine.security.AccountService.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -23,10 +24,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AccountService accounts;
+    private final LoginLimiter limiter;
     private final AppProperties properties;
 
-    public AuthController(AccountService accounts, AppProperties properties) {
+    public AuthController(AccountService accounts, LoginLimiter limiter, AppProperties properties) {
         this.accounts = accounts;
+        this.limiter = limiter;
         this.properties = properties;
     }
 
@@ -45,8 +48,8 @@ public class AuthController {
     }
 
     @PostMapping("/auth/login")
-    public Session login(@Valid @RequestBody LoginRequest r) {
-        return accounts.login(r.email(), r.password());
+    public Session login(@Valid @RequestBody LoginRequest r, HttpServletRequest request) {
+        return limiter.attempt(r.email(), request.getRemoteAddr(), () -> accounts.login(r.email(), r.password()));
     }
 
     @PostMapping("/auth/logout")

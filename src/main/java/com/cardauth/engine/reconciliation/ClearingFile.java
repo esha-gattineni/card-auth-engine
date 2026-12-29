@@ -20,12 +20,7 @@ import org.springframework.http.HttpStatus;
  */
 record ClearingFile(LocalDate businessDate, Instant cutoff, List<Presentment> presentments) {
 
-    static final int MAX_CHARS = 10_000_000;
-
     static ClearingFile parse(String text) {
-        if (text.length() > MAX_CHARS) {
-            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "clearing_file_too_large", "The file is too large");
-        }
         List<String> rows = text.lines().map(String::strip).filter(row -> !row.isEmpty()).toList();
         if (rows.size() < 2) {
             throw invalid("it needs a HEADER and a TRAILER line");

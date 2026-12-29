@@ -2,6 +2,7 @@ package com.cardauth.engine.config;
 
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 /** Business rules and feature switches, from the {@code app:} section of application.yml. */
 @ConfigurationProperties("app")
@@ -16,7 +17,8 @@ public record AppProperties(
         Risk risk,
         String networkApiKey,
         Admin admin,
-        Investigator investigator) {
+        Investigator investigator,
+        Limits limits) {
 
     /**
      * @param enabled       demo mode: visitors sign in without a password, and the simulator, phone
@@ -45,6 +47,10 @@ public record AppProperties(
 
     /** The fake card network. {@code autoStart} sends a swipe every {@code intervalMs}. */
     public record Simulator(boolean autoStart, long intervalMs, int maxStressCount) {
+    }
+
+    /** The largest request bodies we read, so one huge upload can't use up the server's memory. */
+    public record Limits(DataSize body, DataSize clearingFile) {
     }
 
     /** Websites allowed to call the API from a browser (the dashboard). */
