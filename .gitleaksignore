@@ -1,0 +1,3 @@
+# Not keys: an old .env.example had an empty INVESTIGATOR_KEY= followed by a comment
+5d02a3f63924798178fc3cde4fe38c65c5a623ec:.env.example:generic-api-key:22
+4dd9991e8adec411b365c613c4ae854699c9d181:.env.example:generic-api-key:22

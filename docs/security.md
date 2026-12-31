@@ -58,6 +58,16 @@ The app refuses to start, and says why, if:
 
 The last two aren't checked in demo mode, where there's nothing real to protect. `StartupChecksTest` covers each one.
 
+## Automatic scans
+
+`.github/workflows/security.yml` runs on every pull request and every Monday:
+
+| Scan | Looks for |
+|---|---|
+| OSV-Scanner | Libraries with known holes, in the engine, the dashboard and the investigator |
+| Gitleaks | Passwords and keys, in every commit |
+| CodeQL | Mistakes in our own code, such as SQL injection. Results are in the repo's Security tab |
+
 ## What's missing
 
 Password resets and two-step sign-in. The network's key would be mutual TLS at a real bank.

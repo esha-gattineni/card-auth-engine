@@ -1,0 +1,81 @@
+name: Security
+
+# Also every Monday, because new holes are found in code that hasn't changed
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Known holes in libraries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      # The full lists of what really runs, including the libraries our libraries bring in
+      - name: List the Java libraries
+        run: ./mvnw -B -q org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeBom -DincludeTestScope=false -DoutputFormat=json -DoutputName=bom.cdx
+      - name: List the Python libraries
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -r investigator/requirements.txt
+          mkdir -p target/python
+          /tmp/venv/bin/pip freeze --exclude pip > target/python/requirements.txt
+      # A fixed version, checked against Go's public checksums. To accept a finding that can't be fixed yet,
+      # add it to osv-scanner.toml with a reason
+      - name: Look them up
+        run: >-
+          go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1 scan source --no-resolve
+          -L target/bom.cdx.json
+          -L target/python/requirements.txt
+          -L dashboard/package-lock.json
+
+  secrets:
+    name: Passwords and keys in the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every commit, because a deleted key can still be read in the history
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact -v .
+
+  code:
+    name: Mistakes in our code (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # results go to the repo's Security tab
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java-kotlin, javascript-typescript, python, actions]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
