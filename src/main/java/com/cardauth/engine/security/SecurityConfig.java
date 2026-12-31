@@ -6,7 +6,7 @@ import static org.springframework.http.HttpMethod.PUT;
 
 import com.cardauth.engine.config.AppProperties;
 import com.cardauth.engine.error.ApiExceptionHandler.ErrorBody;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;

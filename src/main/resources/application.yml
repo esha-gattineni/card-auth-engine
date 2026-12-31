@@ -14,6 +14,7 @@ spring:
     multipart:
       enabled: false   # nothing here takes multipart uploads
   jackson:
+    use-jackson2-defaults: true   # saved answers and API bodies stay exactly as they were
     property-naming-strategy: SNAKE_CASE   # amount_minor, not amountMinor (matches docs/api.md)
     default-property-inclusion: non_null
 

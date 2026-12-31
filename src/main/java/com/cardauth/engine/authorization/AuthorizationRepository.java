@@ -5,9 +5,9 @@ import com.cardauth.engine.card.CardRepository;
 import com.cardauth.engine.card.CardStatus;
 import com.cardauth.engine.card.ShadowRules;
 import com.cardauth.engine.authorization.AuthorizationRules.Usage;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -493,7 +493,7 @@ public class AuthorizationRepository {
     private JsonNode readJson(String text) {
         try {
             return json.readTree(text);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Stored rules_evaluated is not valid JSON", e);
         }
     }

@@ -16,7 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Agent cards, the AI copilot and backtesting are really gone, and left nothing unsafe behind. */
 class RemovedFeaturesTest extends PostgresTestBase {
@@ -41,7 +41,7 @@ class RemovedFeaturesTest extends PostgresTestBase {
     /** Without the agent rules, a live agent card would become a normal card with almost no limits. */
     @Test
     void upgradingFreezesAgentCardsAndLeavesNormalCardsAlone() {
-        try (PostgreSQLContainer<?> old = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (PostgreSQLContainer old = new PostgreSQLContainer("postgres:16-alpine")) {
             old.start();
             var source = new DriverManagerDataSource(old.getJdbcUrl(), old.getUsername(), old.getPassword());
             JdbcTemplate db = new JdbcTemplate(source);
