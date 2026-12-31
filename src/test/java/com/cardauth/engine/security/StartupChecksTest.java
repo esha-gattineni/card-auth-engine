@@ -5,9 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cardauth.engine.CardAuthApplication;
 import com.cardauth.engine.config.AppProperties;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -84,6 +89,15 @@ class StartupChecksTest {
         settings.addAll(List.of(variables));
         return new SpringApplication(CardAuthApplication.class)
                 .run(settings.stream().map(s -> "--" + s).toArray(String[]::new));
+    }
+
+    @Test
+    void everySettingIsInTheExampleFile() throws Exception {
+        String example = Files.readString(Path.of(".env.example"));
+        Matcher used = Pattern.compile("\\$\\{([A-Z_]+)").matcher(
+                new ClassPathResource("application.yml").getContentAsString(StandardCharsets.UTF_8));
+        assertThat(used.results().map(m -> m.group(1)).distinct())
+                .allSatisfy(name -> assertThat(example).containsPattern("(?m)^" + name + "="));
     }
 
     /** Reads the real application.yml, so a renamed variable or a changed default fails here. */

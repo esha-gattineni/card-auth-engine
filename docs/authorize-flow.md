@@ -1,6 +1,6 @@
 # How each money flow works
 
-Plain-language steps you can code in any language. Each flow is **one database transaction**: either everything happens or nothing does.
+The steps behind each payment, in plain language. Each flow is **one database transaction**: either everything happens or nothing does.
 
 Lock order is always **card → company available account → authorization**. Always locking in the same order means two requests can never deadlock each other.
 
@@ -32,11 +32,14 @@ BEGIN
   rules = []                                     # saved to rules_evaluated
   check card.status == active        else decline card_frozen / card_closed
   check currency is supported        else decline currency_not_supported
+  if amount is tiny:
+    check no burst of tiny swipes    else decline suspected_card_testing
   check mcc not in blocked_mccs      else decline merchant_category_blocked
   check allowed_mccs empty or has mcc else decline merchant_category_blocked
   check amount <= per_txn_limit      else decline over_transaction_limit
   spent = SELECT spent_minor FROM card_spend_this_month WHERE card_id = $card_id
   check spent + amount <= monthly_limit else decline over_monthly_limit
+  check each velocity window         else decline velocity_limit
 
   available = SELECT balance_minor FROM accounts
                WHERE company_id = card.company_id AND kind = 'company_available'
@@ -92,7 +95,7 @@ BEGIN
 COMMIT
 ```
 
-Trade-off to mention in your README: a real card issuer must pay a valid capture even if the company has no money left. Here, the `no_overdraft` rule makes it fail instead. Calling that out shows you understand the real world.
+A real card issuer must pay a valid capture even if the company has no money left. Here, the `no_overdraft` rule makes it fail instead.
 
 ## 3. Cancel before charging (reversal)
 
@@ -140,4 +143,4 @@ BEGIN
 COMMIT
 ```
 
-Refunds return money to the company but **don't** restore the card's monthly limit. That's a product choice; write it down either way.
+Refunds return money to the company but **don't** restore the card's monthly limit. See [decisions.md](decisions.md), number 10.

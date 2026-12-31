@@ -40,7 +40,7 @@ To the network, "no" is a valid answer. HTTP errors are only for broken requests
 The hard part of this system is locking and transactions (`FOR UPDATE`, lock order, deferred checks). Writing the SQL by hand makes every lock visible and easy to explain. An ORM would hide exactly the parts that matter.
 
 **13. Schema changes go through Flyway migrations.**
-Tables are created by versioned files in `src/main/resources/db/migration`, run automatically on startup. Never edit a migration that has already run; add a new `V2__...sql` instead.
+Tables are created by versioned files in `src/main/resources/db/migration`, run automatically on startup. Never edit a migration that has already run; add a new one with the next number instead.
 
 **14. Tests run against a real Postgres (Testcontainers), not an in-memory fake.**
 The money rules live in Postgres triggers and constraints, so the tests have to run on Postgres to mean anything.
@@ -55,7 +55,7 @@ Before writing ledger entries, `LedgerService.post` locks every account involved
 The dashboard never sees a decision that later rolled back, and a slow browser can never slow down a swipe.
 
 **18. Demo data loads itself.**
-On startup, if there are no companies, the app loads `db/demo/seed.sql`. A fresh deploy is immediately usable. Turn off with `DEMO_SEED=false`.
+In demo mode, if there are no companies on startup, the app loads `db/demo/seed.sql`. A fresh demo is immediately usable. Turn off with `DEMO_SEED=false`.
 
 **19. When the engine is down, the network stands in, and we honour it.**
 Approvals the card network made on our behalf are recorded exactly as made, even ones our engine would have declined. Our engine still runs its own rules on each one, so the catch-up report shows every disagreement. Details: [stand-in.md](stand-in.md).

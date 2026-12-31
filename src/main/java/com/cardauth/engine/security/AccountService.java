@@ -98,6 +98,11 @@ public class AccountService {
 
     /** With a company: that company's finance admin. Without: the bank's own staff. */
     public User createUser(String email, String name, String password, UUID companyId) {
+        // bcrypt only reads 72 bytes, so a longer password is refused rather than cut
+        if (password != null && password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "invalid_request",
+                    "password is too long. Accented letters and emoji count as more than one character");
+        }
         Role role = companyId == null ? Role.ISSUER_ADMIN : Role.FINANCE_ADMIN;
         try {
             UUID id = jdbc.sql("""

@@ -65,6 +65,9 @@ class RealModeTest {
                 .andExpect(status().isConflict());
         mvc.perform(post("/users").header("Authorization", admin).contentType(APPLICATION_JSON)
                 .content(user.replace("another long one", "short"))).andExpect(status().isBadRequest());
+        // 40 characters, but 80 bytes
+        mvc.perform(post("/users").header("Authorization", admin).contentType(APPLICATION_JSON)
+                .content(user.replace("another long one", "é".repeat(40)))).andExpect(status().isBadRequest());
     }
 
     @Test

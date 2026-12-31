@@ -15,9 +15,9 @@ Every request says who is asking, and the engine checks two things: may this **r
 
 ## How it works
 
-1. **Sign in** with an email and password. Passwords are stored as bcrypt hashes.
+1. **Sign in** with an email and password. Passwords are 12 to 72 characters and stored as bcrypt hashes. bcrypt only reads 72 bytes, so a longer one is refused rather than cut.
 2. **Get a token**, a random value that works for 12 hours. The database only keeps its hash, so someone who reads the table still can't sign in.
-3. **Role check** (`SecurityConfig`). Anything not listed there needs a sign-in, so a new endpoint starts closed.
+3. **Role check** (`SecurityConfig`). Anything not listed there needs a sign-in, so a new endpoint starts closed. Open to everyone: signing in, the health check, and the API docs page, which shows no data.
 4. **Company check** (`CompanyGuard`). Someone else's card gives the same "not found" as one that doesn't exist.
 
 The live stream follows the same rule: a company only hears about its own payments.

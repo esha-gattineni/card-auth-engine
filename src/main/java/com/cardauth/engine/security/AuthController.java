@@ -39,7 +39,7 @@ public class AuthController {
     public record DemoLoginRequest(@NotBlank @Size(max = 200) String email) {
     }
 
-    /** bcrypt only reads the first 72 characters, so longer passwords are refused rather than cut. */
+    /** An accented letter is more than one byte, so {@link AccountService#createUser} checks the bytes as well. */
     public record NewUserRequest(@NotNull @Email @Size(max = 200) String email, @NotBlank @Size(max = 100) String name,
                                  @NotNull @Size(min = 12, max = 72) String password, UUID companyId) {
     }
