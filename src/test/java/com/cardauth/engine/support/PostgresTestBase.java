@@ -10,6 +10,7 @@ import com.cardauth.engine.company.CompanyService;
 import com.cardauth.engine.security.AccountService;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterAll;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 
 /**
@@ -68,6 +70,12 @@ public abstract class PostgresTestBase {
 
     static {
         POSTGRES.start();
+    }
+
+    /** Demo mode refuses to start on a database with real accounts, and later test classes start on this one. */
+    @AfterAll
+    static void removeRealAccounts(@Autowired JdbcTemplate jdbc) {
+        jdbc.update("UPDATE app_users SET password_hash = NULL WHERE password_hash IS NOT NULL");
     }
 
     @Autowired

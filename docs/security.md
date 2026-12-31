@@ -44,6 +44,20 @@ The last one is higher so a stranger can't easily lock you out. Signing in corre
 
 With `DEMO_MODE=true`, visitors are signed in without a password as the bank's admin and can switch to a company to see its view. The simulator, phone payments and the outage switch only work in this mode. It's **off by default**. Never turn it on with real data.
 
+## Checks before it starts
+
+The app refuses to start, and says why, if:
+
+| Setting | Why |
+|---|---|
+| `DEMO_MODE` on a database that has accounts with passwords | Anyone could get in as the bank's admin |
+| `DEMO_MODE` together with `ADMIN_EMAIL` or `ADMIN_PASSWORD` | It's either a demo or it's real |
+| `DEMO_SEED` or `SIMULATOR_AUTO_START` without `DEMO_MODE` | They'd add made-up companies or payments to real books |
+| The default database password, unless the database is on the same computer | It's in this repo |
+| `NETWORK_API_KEY` or `INVESTIGATOR_KEY` under 32 characters, or both the same | Too easy to guess, and the AI's key must only read |
+
+The last two aren't checked in demo mode, where there's nothing real to protect. `StartupChecksTest` covers each one.
+
 ## What's missing
 
 Password resets and two-step sign-in. The network's key would be mutual TLS at a real bank.
